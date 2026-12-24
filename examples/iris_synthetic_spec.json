@@ -1,0 +1,45 @@
+{
+ "chart_type": "scatter",
+ "title": "Petal length vs. sepal length by species (synthetic excerpt)",
+ "x_label": "Sepal length",
+ "x_unit": "cm",
+ "y_label": "Petal length",
+ "y_unit": "cm",
+ "x_axis": {
+  "min": 4,
+  "max": 8,
+  "scale": "linear"
+ },
+ "y_axis": {
+  "min": 0,
+  "max": 7,
+  "scale": "linear"
+ },
+ "missing_value_policy": "error",
+ "chart_choice_reason": "two continuous variables with a categorical grouping: scatter with color+marker per species; bar chart rejected because it would hide within-species spread",
+ "series": [
+  {
+   "name": "all species (excerpt)",
+   "x_column": "sepal_length (cm)",
+   "y_column": "petal_length (cm)",
+   "values": [
+    1.4,
+    1.4,
+    1.3,
+    4.7,
+    4.5,
+    4.2,
+    6.0,
+    5.1,
+    5.9
+   ],
+   "group_by": "species",
+   "aggregation": "mean",
+   "group_values": {
+    "setosa": 1.3666666666666667,
+    "versicolor": 4.466666666666667,
+    "virginica": 5.666666666666667
+   }
+  }
+ ]
+}

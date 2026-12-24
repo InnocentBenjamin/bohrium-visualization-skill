@@ -1,0 +1,39 @@
+{
+ "chart_type": "line",
+ "error_bars": {
+  "column": "conversion_sd (%)",
+  "present": true,
+  "type": "sd"
+ },
+ "missing_value_policy": "error",
+ "series": [
+  {
+   "name": "catalyst A",
+   "values": [
+    23.4,
+    45.9,
+    68.2,
+    84.7,
+    91.3
+   ],
+   "x_column": "temperature (°C)",
+   "y_column": "conversion (%)"
+  }
+ ],
+ "title": "Conversion vs. reaction temperature",
+ "x_axis": {
+  "max": 150,
+  "min": 50,
+  "scale": "linear"
+ },
+ "x_label": "Temperature",
+ "x_unit": "°C",
+ "y_axis": {
+  "max": 100,
+  "min": 0,
+  "scale": "linear"
+ },
+ "y_label": "Conversion",
+ "y_unit": "%",
+ "chart_choice_reason": "ordered numeric x (temperature), numeric y with SD column: line + markers + error bars"
+}
