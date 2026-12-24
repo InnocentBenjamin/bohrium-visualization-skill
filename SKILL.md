@@ -68,8 +68,12 @@ Deliver all of:
   handling, any transform (log/normalization/binning).
 - `audit_report.json` — output of `scripts/chart_audit.py` (must be
   `ok: true`, or errors explicitly explained in the caption/report).
-- `result.json` — `{status, chart_type, files[], audit_ok, assumptions[],
-  warnings[]}` with `status` one of `ok | no_chart | partial`.
+- `result.json` — all original output_contract fields verbatim, plus
+  `case_id`, `status` (`ok | no_chart | partial`), `chart_type`,
+  `files[]`, `audit_ok`, `assumptions[]`, `warnings[]`, `sources[]`
+  (evidence/source locations), `uncertainty`, and `change_records[]`.
+  Never drop or rename an output_contract field; if a field cannot be
+  filled, keep it and state why in `uncertainty`.
 
 ## Chart selection decision table
 

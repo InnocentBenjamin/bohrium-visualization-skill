@@ -2,7 +2,7 @@
 
 - 赛事：玻尔挑战赛北化分站第二期（科研数据分析方向）
 - 题目：科研数据可视化
-- GitHub 公开链接：见 GITHUB_URL.txt（当前为占位链接，提交前须替换为真实公开仓库，仓库须与提交包文件一致）
+- GitHub 公开链接：https://github.com/InnocentBenjamin/bohrium-visualization-skill（见 GITHUB_URL.txt，仓库与提交包逐文件一致）
 - 一句话方法：先剖析陌生数据、按带阈值的决策表选图型、写机器可读图表规格、绘图后用零依赖脚本逐值核对数据与规格，审计不过不交付。
 
 ## 好任务：它解决什么问题
@@ -52,7 +52,7 @@ python3 scripts/chart_audit.py --data examples/example_data.csv --spec examples/
   （含全部 output_contract 字段 + case_id）、预算与资源上限。
 - 绘图代码示例为 matplotlib 最小实现，未做多面板/热力图等全部图型的
   渲染回归；SKILL.md 已给出规则，执行时按决策表生成对应代码。
-- GitHub 链接待建仓后回填 GITHUB_URL.txt，仓库内容须与提交包逐文件一致。
+- GitHub 公开仓库已建立并回填 GITHUB_URL.txt，仓库内容与提交包逐文件一致。
 
 版本：v1（2026-12-24）。提交节奏建议：第 1 次交完整可跑通版拿基线分，
 其后只做归因后的定向改版，5 次配额不堆功能。

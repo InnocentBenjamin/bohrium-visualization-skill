@@ -30,6 +30,6 @@ python3 scripts/chart_audit.py --data examples/example_data.csv --spec examples/
 Wine（178 行）完整快照 + SQLite 数据库，A/B 白板对照评分。Harbor 契约：
 输入 /input/case.json + task.md，工作 /app/work，结果 /app/output 含
 result.json（全部 output_contract 字段 + case_id）；资源至多 50 个
-UTF-8 文本文件、单文件 500KB、总 2MB。GITHUB_URL.txt 当前为占位，
-提交前须换真实公开仓库链接。正式提交走 Playground CLI 并附本地智能体
+UTF-8 文本文件、单文件 500KB、总 2MB。GITHUB_URL.txt 为真实公开仓库链接
+https://github.com/InnocentBenjamin/bohrium-visualization-skill 。正式提交走 Playground CLI 并附本地智能体
 真实 trace。
