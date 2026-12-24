@@ -1,1 +1,2 @@
-https://github.com/REPLACE-ME/research-data-visualization
+https://github.com/InnocentBenjamin/bohrium-visualization-skill
+SKILL.md
