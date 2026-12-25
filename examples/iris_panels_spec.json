@@ -1,0 +1,348 @@
+{
+ "title": "petal_length: distribution, relationships, group comparison and data quality",
+ "missing_value_policy": "error",
+ "target_column": "petal_length (cm)",
+ "group_column": "species",
+ "panels": [
+  {
+   "chart_type": "histogram",
+   "title": "Distribution of petal_length",
+   "x_label": "petal_length",
+   "x_unit": "cm",
+   "y_label": "Count",
+   "y_unit": "dimensionless",
+   "x_axis": {
+    "min": 1.3,
+    "max": 6.0,
+    "scale": "linear"
+   },
+   "y_axis": {
+    "min": 0,
+    "max": 3.9499999999999997,
+    "scale": "linear"
+   },
+   "chart_choice_reason": "single numeric target: histogram shows distribution/skew; bar of means rejected (hides spread); bin rule Freedman-Diaconis",
+   "series": [
+    {
+     "name": "petal_length",
+     "x_column": "petal_length (cm)",
+     "checksum": {
+      "n": 9,
+      "sum": 34.5,
+      "min": 1.3,
+      "max": 6.0
+     },
+     "x_checksum": {
+      "n": 9,
+      "sum": 34.5,
+      "min": 1.3,
+      "max": 6.0
+     },
+     "bins": {
+      "edges": [
+       1.3,
+       2.24,
+       3.18,
+       4.12,
+       5.0600000000000005,
+       6.0
+      ],
+      "rule": "freedman-diaconis"
+     },
+     "bin_counts": [
+      3,
+      0,
+      0,
+      3,
+      3
+     ]
+    }
+   ],
+   "panel_id": "panel_a",
+   "label": "a"
+  },
+  {
+   "chart_type": "scatter",
+   "title": "petal_length vs petal_width",
+   "x_label": "petal_width",
+   "x_unit": "cm",
+   "y_label": "petal_length",
+   "y_unit": "cm",
+   "x_axis": {
+    "min": 0.08500000000000002,
+    "max": 2.615,
+    "scale": "linear"
+   },
+   "y_axis": {
+    "min": 1.065,
+    "max": 6.235,
+    "scale": "linear"
+   },
+   "chart_choice_reason": "strongest linear association with target (|r| ranking): scatter; line rejected (x not ordered measurements of one series); color+marker per species level",
+   "series": [
+    {
+     "name": "petal_length vs petal_width",
+     "x_column": "petal_width (cm)",
+     "y_column": "petal_length (cm)",
+     "checksum": {
+      "n": 9,
+      "sum": 34.5,
+      "min": 1.3,
+      "max": 6.0
+     },
+     "x_checksum": {
+      "n": 9,
+      "sum": 11.5,
+      "min": 0.2,
+      "max": 2.5
+     },
+     "group_by": "species",
+     "aggregation": "none",
+     "categories": [
+      "setosa",
+      "versicolor",
+      "virginica"
+     ]
+    }
+   ],
+   "panel_id": "panel_b",
+   "label": "b"
+  },
+  {
+   "chart_type": "box",
+   "title": "petal_length by species",
+   "x_label": "species",
+   "x_unit": "dimensionless",
+   "y_label": "petal_length",
+   "y_unit": "cm",
+   "x_axis": {
+    "scale": "categorical"
+   },
+   "y_axis": {
+    "min": 1.065,
+    "max": 6.235,
+    "scale": "linear"
+   },
+   "chart_choice_reason": "categorical group with replicates: box + jittered raw points; mean-only bar rejected (hides distribution)",
+   "series": [
+    {
+     "name": "petal_length",
+     "x_column": "species",
+     "y_column": "petal_length (cm)",
+     "group_by": "species",
+     "aggregation": "none",
+     "checksum": {
+      "n": 9,
+      "sum": 34.5,
+      "min": 1.3,
+      "max": 6.0
+     },
+     "categories": [
+      "setosa",
+      "versicolor",
+      "virginica"
+     ]
+    }
+   ],
+   "panel_id": "panel_c",
+   "label": "c"
+  },
+  {
+   "chart_type": "bar",
+   "title": "Missing values per column",
+   "x_label": "Column",
+   "x_unit": "dimensionless",
+   "y_label": "Missing count",
+   "y_unit": "dimensionless",
+   "x_axis": {
+    "scale": "categorical"
+   },
+   "y_axis": {
+    "min": 0,
+    "max": 1.65,
+    "scale": "linear"
+   },
+   "chart_choice_reason": "data-quality panel: missing counts per column recomputed from source; zero bars are shown, not hidden",
+   "series": [
+    {
+     "name": "missing count",
+     "aggregation": "missing_count",
+     "columns": [
+      "sepal_length (cm)",
+      "sepal_width (cm)",
+      "petal_length (cm)",
+      "petal_width (cm)",
+      "species"
+     ],
+     "group_values": {
+      "sepal_length (cm)": 0,
+      "sepal_width (cm)": 0,
+      "petal_length (cm)": 0,
+      "petal_width (cm)": 0,
+      "species": 0
+     },
+     "categories": [
+      "sepal_length (cm)",
+      "sepal_width (cm)",
+      "petal_length (cm)",
+      "petal_width (cm)",
+      "species"
+     ]
+    }
+   ],
+   "panel_id": "panel_d",
+   "label": "d"
+  },
+  {
+   "chart_type": "heatmap",
+   "title": "Pearson correlation between numeric columns",
+   "x_label": "Column",
+   "x_unit": "dimensionless",
+   "y_label": "Column",
+   "y_unit": "dimensionless",
+   "x_axis": {
+    "scale": "categorical"
+   },
+   "y_axis": {
+    "scale": "categorical"
+   },
+   "colorbar": {
+    "min": -1,
+    "max": 1,
+    "label": "Pearson r",
+    "unit": "dimensionless"
+   },
+   "chart_choice_reason": ">=4 numeric columns on different scales: correlation heatmap (unitless r) instead of shared-axis overlay or dual axis",
+   "series": [
+    {
+     "name": "correlation",
+     "aggregation": "correlation",
+     "columns": [
+      "sepal_length (cm)",
+      "sepal_width (cm)",
+      "petal_length (cm)",
+      "petal_width (cm)"
+     ],
+     "matrix": {
+      "sepal_length (cm)": {
+       "sepal_length (cm)": 1.0,
+       "sepal_width (cm)": -0.11399569994765038,
+       "petal_length (cm)": 0.8758003012280853,
+       "petal_width (cm)": 0.7951960712059596
+      },
+      "sepal_width (cm)": {
+       "sepal_length (cm)": -0.11399569994765038,
+       "sepal_width (cm)": 1.0,
+       "petal_length (cm)": -0.32389703532676567,
+       "petal_width (cm)": -0.3160972468232162
+      },
+      "petal_length (cm)": {
+       "sepal_length (cm)": 0.8758003012280853,
+       "sepal_width (cm)": -0.32389703532676567,
+       "petal_length (cm)": 1.0,
+       "petal_width (cm)": 0.986882261504085
+      },
+      "petal_width (cm)": {
+       "sepal_length (cm)": 0.7951960712059596,
+       "sepal_width (cm)": -0.3160972468232162,
+       "petal_length (cm)": 0.986882261504085,
+       "petal_width (cm)": 1.0
+      }
+     }
+    }
+   ],
+   "panel_id": "panel_e",
+   "label": "e"
+  }
+ ],
+ "summary_table": {
+  "numeric_columns": [
+   {
+    "column": "sepal_length (cm)",
+    "n": 9,
+    "missing": 0,
+    "mean": 5.911111111111111,
+    "sd": 0.8767046886558272,
+    "median": 5.9,
+    "q1": 5.1,
+    "q3": 6.4,
+    "min": 4.7,
+    "max": 7.1
+   },
+   {
+    "column": "sepal_width (cm)",
+    "n": 9,
+    "missing": 0,
+    "mean": 3.1222222222222222,
+    "sd": 0.22791323885295567,
+    "median": 3.2,
+    "q1": 3.0,
+    "q3": 3.2,
+    "min": 2.7,
+    "max": 3.5
+   },
+   {
+    "column": "petal_length (cm)",
+    "n": 9,
+    "missing": 0,
+    "mean": 3.8333333333333335,
+    "sd": 1.9416487838947598,
+    "median": 4.5,
+    "q1": 1.4,
+    "q3": 5.1,
+    "min": 1.3,
+    "max": 6.0
+   },
+   {
+    "column": "petal_width (cm)",
+    "n": 9,
+    "missing": 0,
+    "mean": 1.2777777777777777,
+    "sd": 0.8771798244627178,
+    "median": 1.5,
+    "q1": 0.2,
+    "q3": 1.9,
+    "min": 0.2,
+    "max": 2.5
+   }
+  ],
+  "group_target": {
+   "group_column": "species",
+   "target_column": "petal_length (cm)",
+   "groups": [
+    {
+     "group": "setosa",
+     "n": 3,
+     "mean": 1.3666666666666665,
+     "sd": 0.0577350269189625,
+     "median": 1.4,
+     "q1": 1.35,
+     "q3": 1.4
+    },
+    {
+     "group": "versicolor",
+     "n": 3,
+     "mean": 4.466666666666667,
+     "sd": 0.2516611478423583,
+     "median": 4.5,
+     "q1": 4.35,
+     "q3": 4.6
+    },
+    {
+     "group": "virginica",
+     "n": 3,
+     "mean": 5.666666666666667,
+     "sd": 0.493288286231625,
+     "median": 5.9,
+     "q1": 5.5,
+     "q3": 5.95
+    }
+   ]
+  }
+ },
+ "notes": [
+  "target='petal_length (cm)' group='species' chosen by documented variable-selection rules (override with --target/--group)",
+  "rows=9 duplicate_rows=0 missing_total=0",
+  "checksums describe raw source values; generated by chart_audit.py --make-spec, no hand transcription"
+ ]
+}

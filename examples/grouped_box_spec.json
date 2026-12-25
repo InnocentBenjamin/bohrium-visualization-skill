@@ -1,0 +1,38 @@
+{
+ "chart_type": "box",
+ "title": "Petal length by species (synthetic excerpt)",
+ "x_label": "Species",
+ "x_unit": "dimensionless",
+ "y_label": "Petal length",
+ "y_unit": "cm",
+ "x_axis": {
+  "scale": "categorical"
+ },
+ "y_axis": {
+  "min": 0,
+  "max": 7,
+  "scale": "linear"
+ },
+ "missing_value_policy": "error",
+ "chart_choice_reason": "categorical group with replicates: box + jittered raw points; mean-only bar rejected for n=3 per group in this excerpt",
+ "series": [
+  {
+   "name": "petal length",
+   "x_column": "species",
+   "y_column": "petal_length (cm)",
+   "group_by": "species",
+   "aggregation": "none",
+   "categories": [
+    "setosa",
+    "versicolor",
+    "virginica"
+   ],
+   "checksum": {
+    "n": 9,
+    "sum": 34.5,
+    "min": 1.3,
+    "max": 6.0
+   }
+  }
+ ]
+}

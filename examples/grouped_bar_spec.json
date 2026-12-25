@@ -1,0 +1,51 @@
+{
+ "chart_type": "bar",
+ "title": "Mean petal length by species (synthetic excerpt)",
+ "x_label": "Species",
+ "x_unit": "dimensionless",
+ "y_label": "Petal length",
+ "y_unit": "cm",
+ "x_axis": {
+  "scale": "categorical"
+ },
+ "y_axis": {
+  "min": 0,
+  "max": 7.5,
+  "scale": "linear"
+ },
+ "missing_value_policy": "error",
+ "error_bars": {
+  "present": true,
+  "type": "sd"
+ },
+ "chart_choice_reason": "aggregated group comparison: mean bar +/- SD with n labels (use box instead when distribution shape matters); y axis from 0",
+ "series": [
+  {
+   "name": "petal length",
+   "x_column": "species",
+   "y_column": "petal_length (cm)",
+   "group_by": "species",
+   "aggregation": "mean",
+   "categories": [
+    "setosa",
+    "versicolor",
+    "virginica"
+   ],
+   "group_values": {
+    "setosa": 1.3666666666666665,
+    "versicolor": 4.466666666666667,
+    "virginica": 5.666666666666667
+   },
+   "group_sd": {
+    "setosa": 0.0577350269189625,
+    "versicolor": 0.2516611478423583,
+    "virginica": 0.493288286231625
+   },
+   "group_n": {
+    "setosa": 3,
+    "versicolor": 3,
+    "virginica": 3
+   }
+  }
+ ]
+}
