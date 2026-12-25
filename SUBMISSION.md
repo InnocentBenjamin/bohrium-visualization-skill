@@ -2,57 +2,84 @@
 
 - 赛事：玻尔挑战赛北化分站第二期（科研数据分析方向）
 - 题目：科研数据可视化
-- GitHub 公开链接：https://github.com/InnocentBenjamin/bohrium-visualization-skill（见 GITHUB_URL.txt，仓库与提交包逐文件一致）
-- 一句话方法：先剖析陌生数据、按带阈值的决策表选图型、写机器可读图表规格、绘图后用零依赖脚本逐值核对数据与规格，审计不过不交付。
+- GitHub 公开链接：https://github.com/InnocentBenjamin/bohrium-visualization-skill（见 GITHUB_URL.txt）
+- 一句话方法：剖析陌生数据 → 按确定性规则选目标列/分组列/关键变量 →
+  一条命令生成完整多面板图组规格（分布/关键关系/分组比较/质量缺失/
+  相关热力图）+ 汇总统计表 + 带统计行图注 → 零依赖脚本逐值复算审计 →
+  绘图 → 交付完整性校验判定 status。全程不手抄数值。
 
 ## 好任务：它解决什么问题
 
-科研绘图最常见的翻车不是不好看，而是不可信：数值抄错、单位对不上、
-柱状图截断坐标轴夸大差异、小样本只画均值柱掩盖分布、误差棒和 n
-说不清。本 Skill 把「画一张可信的科研图」拆成可执行、可检查的步骤，
-让陌生 Agent 面对陌生 schema 的数据（中文列名、缺失值、长宽表混合）
-也能稳定产出可复算的图，而不是凭感觉发挥。
+科研绘图最常见的翻车不是不好看，而是不可信和不完整：只交一张图、
+数值抄错、单位对不上、柱状图截断坐标轴、小样本只画均值柱掩盖分布、
+误差棒和 n 说不清、缺失/重复不报告、显著性乱写。本 Skill 把「交付
+一组可信的科研图」拆成可执行、可机器检查的步骤，让陌生 Agent 面对
+陌生 schema（中文列名、缺失值、SQLite、多量纲特征）也能稳定产出
+完整、可复算的图组，而不是凭感觉发挥或只交单图。
 
 ## 好作品：怎么做到的
 
-评分维度 → 实现对照（按题面评分表：实际效果40/使用增益25/创新增益15/可靠体验10/生态贡献10，另 GitHub 附加 5）：
+评分维度 → 实现对照（实际效果40/使用增益25/创新增益15/可靠体验10/
+生态贡献10，另 GitHub 附加 5）：
 
-| 推定维度 | 本包实现 |
+| 维度 | 本包实现 |
 |---|---|
-| 数值准确性 | `scripts/chart_audit.py` 逐值核对规格声明值与源数据，空数据/对不上/标签缺失/单位不一致一律报错 |
-| 图型选择合理性 | SKILL.md 决策表：条件带阈值、首行命中即定，禁用饼图/双轴/彩虹色图/分类连线 |
-| 图表规范与诚信 | 柱状图 Y 轴从 0 开始、截断须写 justification；对数/归一化/分箱须声明；不编造单位、n、显著性 |
-| 完整性与可复现 | 输出契约固定为规格 JSON + 绘图代码 + PNG/PDF + 图注 + 审计报告 + result.json |
-| 异常鲁棒性 | 空数据降级为 no_chart 报告；缺失值默认 error 停报；异常处理表覆盖 7 类情况 |
-| 可读性 | 色盲安全配色 + 线型/marker 冗余编码、轴标 `量 (单位)`、中文缺字与负号处理、渲染后视觉 QA |
+| 完整性 | 每案例最低完整交付：(a)分布直方图 (b)关键关系散点/折线 (c)分组箱线或 mean±SD 聚合柱 (d)缺失质量柱 (e)相关热力图（≥4 数值列）+ 汇总统计表 + 图注 + 审计 + result；validate_output.py 机械判定 ok/partial |
+| 数值准确性 | chart_audit.py 复算 checksum/x_checksum/分组聚合/分箱计数/热力矩阵/transform 参数/汇总表；轴覆盖按实际绘制值检查；空数据/对不上/单位不一致/裁剪一律报错 |
+| 消灭转录 | `--make-spec` 一条命令生成 panels[] 规格+汇总表+图注草稿，数值全部脚本计算；n>30 默认 checksum，categories 只写唯一水平 |
+| 图型与变量选择 | 决策表（只承诺已实现图型）+ 变量选择规则（目标列：名称提示>组间 eta²>末列；分组列：名称提示>首个 2–12 水平类别列；关键变量按 \|r\| 排序），理由与被拒方案写入 spec |
+| 统计严谨 | 图注每面板强制统计行（n/组、均值±SD 或中位数/IQR、r+n、缺失/重复数）；无检验名+统计量禁止显著性；profile 含均值/SD/分位数/相关 |
+| 异常鲁棒性 | 重复行保留并报告、类别>12 聚合 Other、字体 glyph 检查回退、PNG/PDF/SVG 独立导出降级、中文列名、datetime 轴、小 n、drop>20%/轴跨度>10 倍降为声明 warning（真裁剪仍报错） |
+| 可复现 | plot.py + chart_audit.py 一并交付；审计报告含输入 hash/n/命令元数据；SQLite 抽表记录表名+行数+hash |
 
-输入输出契约、规格 schema、最小示例见 SKILL.md；合成示例在
+输入输出契约、规格 schema、精确命令序列见 SKILL.md；合成示例在
 `examples/`（明确标注：合成数据，不是平台正式测试案例）。
 
 复现命令：
 
 ```bash
 python3 scripts/chart_audit.py --self-test
-python3 scripts/chart_audit.py --data examples/example_data.csv --spec examples/example_spec.json
+python3 scripts/make_spec.py --data examples/iris_synthetic.csv \
+  --out /tmp/chart_spec.json --summary-out /tmp/summary_table.md \
+  --caption-out /tmp/caption.md
+python3 scripts/chart_audit.py --data examples/iris_synthetic.csv \
+  --spec examples/iris_panels_spec.json
+python3 scripts/plot.py --data examples/iris_synthetic.csv \
+  --spec examples/iris_panels_spec.json --out /tmp/figure
 ```
 
 ## 好效果：验证状态（如实写）
 
-已验证：
-- `chart_audit.py --self-test` 17 个正/负例（含 SQLite 读取、空表拒绝、重复行/缺失/类别计数剖析）全部按预期行为：空数据、
-  数值不一致、标签缺失、单位缺失/不一致、轴范围裁剪数据、无声明的
-  缺失值、未声明理由的截断柱状轴、未知列、非数值、对数轴非正值
-  均被拦截报错；正常例与声明 drop/截断理由例通过。
-- 合成示例（温度-转化率，带 SD 误差棒）审计 `ok: true`（16 项检查）。
+v1 得分 77/100（partial），评语要求 more complete and rigorous；
+v2 按审查缺口定向修复（完整性/消灭转录/plot-审计对齐/SQLite/
+Harbor 可执行性/统计严谨/异常口径/文档），未堆无关功能。
+
+已实测（2026-12-25 本地运行）：
+- `chart_audit.py --self-test` 51/51 正/负例按预期：含聚合柱均值/SD
+  复算、分组箱线唯一 categories、直方图分箱计数、standardize/log10
+  transform 复算、datetime x 轴、SQLite profile/抽表/make-spec 往返、
+  缺失质量面板、相关热力图、类别>12 Other 池化、汇总表复算、
+  drop>20% 与轴跨度>10 倍为 warning、真裁剪/截断柱轴/数值对不上报错。
+- examples 五个规格审计全过：线图 15 项、iris 散点（已修正 v1 散点挂
+  mean 聚合错误模式）16 项、分组箱线 14 项、聚合柱 18 项、多面板
+  69 项检查，errors/warnings 均为空；plot.py 出图（单图/箱线/聚合柱/
+  多面板+SVG）并逐图目检（修复双标题重叠、热力图字色对比）。
+- 模拟 Harbor 全流程（合成 Wine 形 SQLite 120 行 + case.json）：
+  extract（表名/行数/sha256）→ profile（target=flavanoids 按 eta²、
+  group=class）→ make-spec 五面板 → audit ok（67 项）→ plot →
+  result.json → validate_output 判定 ok（PNG 2160×2790、299.9994 dpi）；
+  删 figure.pdf+summary_table.md 的 partial 模拟正确判定 partial、
+  生成 partial_note.md 并可 --fix-result 修正 status/limits。
+- Concrete 形合成数据（无类别列、age 离散水平、strength 目标）：
+  自动生成分布/散点/按 age 水平 mean±SD 柱/质量/热力五面板，审计
+  68 项全过。中文列名+datetime 合成数据：审计 68 项全过；本机无 CJK
+  字体时 glyph 检查正确报警并回退（按设计记入 limits，不静默出豆腐块）。
 
 未验证 / 待确认：
-- 尚未在平台固定 3 案例（Concrete 1030 行 / Iris 150 行 bezdek 变体 /
-  Wine 178 行 + SQLite）上运行；SKILL.md 已按 Harbor 契约写明
-  /input/case.json + task.md 输入、/app/output/result.json 输出
-  （含全部 output_contract 字段 + case_id）、预算与资源上限。
-- 绘图代码示例为 matplotlib 最小实现，未做多面板/热力图等全部图型的
-  渲染回归；SKILL.md 已给出规则，执行时按决策表生成对应代码。
-- GitHub 公开仓库已建立并回填 GITHUB_URL.txt，仓库内容与提交包逐文件一致。
+- 尚未在平台固定 3 案例真实数据上运行（本地无该数据）；SKILL.md 已按
+  Harbor 契约写明绝对路径命令序列与三案例陷阱，变量选择规则为确定性
+  规则并允许按数据字典 --target/--group 覆盖。
+- GitHub 仓库内容需与 v2 提交包同步更新（协调员处理，本包内
+  GITHUB_URL.txt 不变）。
 
-版本：v1（2026-12-24）。提交节奏建议：第 1 次交完整可跑通版拿基线分，
-其后只做归因后的定向改版，5 次配额不堆功能。
+版本：v2（2026-12-25）。v1 为 2026-12-24 版（77/100 partial）。

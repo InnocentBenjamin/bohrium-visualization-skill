@@ -1,294 +1,486 @@
 ---
 name: research-data-visualization
-description: Turn unknown-schema research tabular data (CSV/TSV/JSON/Excel) into publication-grade, auditable charts. Use when asked to plot, chart, visualize, or make figures from research data, choose a chart type, or check a chart against its source data. Produces chart spec JSON, plotting code, PNG/PDF/SVG output, caption, and a machine-checked audit report. Never invents data, units, sample sizes, or significance.
+description: Turn unknown-schema research tabular data (CSV/TSV/JSON/SQLite) into a complete, publication-grade, auditable figure set. Use when asked to plot, chart, visualize, or make figures from research data, choose a chart type, or check a chart against its source data. Produces a multi-panel figure (distribution, key relationship, group comparison, data quality, correlation heatmap when applicable), summary statistics table, chart spec JSON, plotting + audit code, PNG (300 dpi)/PDF output (SVG optional), caption with mandatory statistics line, and a machine-checked audit report. Excel is not read directly (export CSV first). Never invents data, units, sample sizes, or significance.
 ---
 
-# Research Data Visualization Skill
+# Research Data Visualization Skill (v2)
 
 > **Execution contract first**: input `/input/case.json` + `/input/task.md`;
-> work in `/app/work`; deliver to `/app/output` with `result.json` =
-> all original output_contract fields + `case_id` + status/sources/
-> uncertainty/change records; figure files `figure.png` (300 dpi) +
-> `figure.pdf`, code `plot.py`, spec `chart_spec.json`, caption
-> `caption.md`, audit `audit_report.json`. Full contract at the end of
-> this file; if anything conflicts, the Harbor contract wins.
+> work in `/app/work`; deliver to `/app/output`. Minimum complete delivery
+> per case = multi-panel figure + summary table + spec + code (plot.py AND
+> chart_audit.py) + caption with statistics line + audit report +
+> `result.json`. Exact command sequence in "Harbor execution contract"
+> below; if anything conflicts, that contract wins. A single chart is a
+> partial delivery, not a finished one.
 
-Goal: given unfamiliar research data plus a stated purpose, deliver a chart
-whose every number can be recomputed from the source data, with the chart
-type chosen by explicit rules (not taste) and verified by script before
+Goal: given unfamiliar research data plus a stated purpose, deliver a
+figure set whose every number can be recomputed from the source data,
+with chart types and variables chosen by explicit rules (not taste),
+generated without hand transcription, and verified by script before
 delivery.
 
 ## Hard rules (never break)
 
-1. **No invented numbers.** Every plotted value must come from the source
-   data verbatim. Never fabricate data points, units, sample sizes (n),
-   error bars, p-values, or significance stars. If n or error type is not in
-   the source/notes, write `not_reported` in the caption draft.
-2. **No misleading axes.** Bar charts start at 0. Any truncated axis needs
-   an explicit axis break + `truncated_axis_justification` in the spec.
-   Log scales, normalization, smoothing, and binning must be declared in
-   the axis label or caption.
-3. **No silent data changes.** Missing values, outliers, unit conversions,
-   and row filtering are declared in the spec (`missing_value_policy`) and
-   the change log. Default policy is `error` (stop and report), never
-   silent dropping.
-4. **Audit before delivery.** Run `scripts/chart_audit.py` on the final
-   data + spec. If it reports errors, fix the chart/spec — never edit the
-   audit to pass, never deliver with known errors unexplained.
-5. **Degrade, don't crash.** Empty/unusable data ⇒ deliver a short report
-   stating what was received and why no chart was produced, with
-   `status: "no_chart"` in `result.json`. Never return nothing.
+1. **No invented numbers.** Every plotted value must recompute from the
+   source data. Never fabricate data points, units, sample sizes (n),
+   error bars, p-values, or significance. If n or error type is not in
+   the source/notes, write `not_reported` in the caption.
+2. **No significance without a test.** The words significant/significance
+   and any p-value may appear only with a named test + test statistic +
+   n (e.g. "Mann-Whitney U = 123, p = 0.02, n = 30/28"). No test run ⇒
+   write "no significance test was performed". Stars alone are banned.
+3. **No misleading axes.** Bar value axes start at 0; truncation needs an
+   axis break + substantive `truncated_axis_justification`. Log scales,
+   standardization, binning must be declared in the axis label/caption
+   and in spec `transform`/`bins` so the audit can recompute them.
+4. **No silent data changes.** Missing values, duplicates, outliers,
+   category pooling, unit conversions, row filtering are declared in the
+   spec and the change log with before/after counts. Duplicates are
+   reported and retained unless removal is explicitly justified.
+5. **No hand transcription.** Checksums, group aggregates, bin counts,
+   summary statistics and caption numbers are generated by
+   `chart_audit.py --make-spec` / read from `audit_report.json`
+   `panel_stats`, never typed by hand. If you edit a spec by hand,
+   re-run the audit; a mismatch is your error, not the audit's.
+6. **Audit before delivery.** Run `chart_audit.py` on final data + spec;
+   fix errors at the source (spec or data handling), never edit the
+   audit to pass, never deliver with known errors unexplained. Then run
+   `validate_output.py`; its status recommendation is binding.
+7. **Degrade, don't crash.** Empty/unusable data ⇒ short report stating
+   what was received and why no chart was produced, `status: "no_chart"`.
+   Partial delivery ⇒ `status: "partial"` with explicit `limits[]`.
+   Never return nothing, never claim `ok` for an incomplete set.
 
 ## Input contract
 
-Accept any of (detect by extension/content, in this order):
-CSV / TSV / TXT (delimited), JSON / JSONL (array of records), Excel
-(.xlsx/.xls, first sheet unless named). Long and wide tables both supported.
-Read at most 200,000 rows; if truncated, record it in the change log.
+Accept (detect by extension/content): CSV / TSV / TXT (delimited,
+utf-8 or gb18030, Chinese column names fine), JSON / JSONL (array of
+records), SQLite (.db/.sqlite, table chosen explicitly — see SQLite
+workflow). **Excel (.xlsx/.xls) is not read**: export the sheet to CSV
+first and audit the CSV, so values stay verbatim; record the conversion
+in change_records. Long and wide tables both supported. Read at most
+200,000 rows; if truncated, record it.
 
-Required to proceed: at least one numeric column and one x/category column,
-plus a purpose statement. If the purpose is missing, infer the most
-conservative descriptive chart (distribution or trend) and state the
-assumption in the caption draft — do not ask blocking questions when a
-safe default exists.
+Required to proceed: at least one numeric column plus a purpose. If the
+purpose is missing, deliver the minimum complete set below (descriptive,
+conservative) and state the assumption — do not ask blocking questions
+when a safe default exists.
 
-Profile the data first and record: row/column counts, column types
-(numeric / categorical / datetime), missing counts per column, numeric
-ranges, duplicate rows, and units declared in headers like `mass (mg)`.
+Profile first, always, with the script (not by eyeballing):
+`chart_audit.py --profile --data <data> [--table T]` returns shape,
+per-column kind (numeric/categorical/datetime), missing counts,
+duplicate rows, mean/SD/median/Q1/Q3/min/max, categorical levels,
+pairwise Pearson correlations ranked by |r|, and suggested target/group.
 
-## Output contract
+## Minimum complete delivery (per case)
 
-Deliver all of:
-- `chart_spec.json` — machine-readable spec (schema below).
-- Plotting code (Python + matplotlib) that regenerates the figure from the
-  source data file alone.
-- Figure files: PNG (300 dpi) and, when the toolchain allows, PDF/SVG.
-- `caption.md` — self-contained caption: what is plotted, axis meanings
-  with units, error-bar type and n (or `not_reported`), missing/outlier
-  handling, any transform (log/normalization/binning).
-- `audit_report.json` — output of `scripts/chart_audit.py` (must be
-  `ok: true`, or errors explicitly explained in the caption/report).
-- `result.json` — all original output_contract fields verbatim, plus
-  `case_id`, `status` (`ok | no_chart | partial`), `chart_type`,
-  `files[]`, `audit_ok`, `assumptions[]`, `warnings[]`, `sources[]`
-  (evidence/source locations), `uncertainty`, and `change_records[]`.
-  Never drop or rename an output_contract field; if a field cannot be
-  filled, keep it and state why in `uncertainty`.
+When a target column and/or a categorical column can be detected (rules
+below), the delivery MUST contain all of:
 
-## Chart selection decision table
+| Panel | Content | Chart |
+|---|---|---|
+| (a) distribution | target distribution, skew/outliers visible | histogram (Freedman–Diaconis bins, declared edges) |
+| (b) key relationship | strongest predictor vs target (or target vs datetime) | scatter, color+marker per group; line+markers for datetime |
+| (c) group comparison | target by group column | box + jittered raw points (replicates, ≤12 levels); else aggregated mean ± SD bar with n labels (horizontal + top-11/Other pooling if >12 levels) |
+| (d) quality | missing count per column (zeros shown), duplicates in caption | bar (`aggregation: missing_count`) |
+| (e) correlation | numeric columns pairwise r (only if ≥4 numeric) | heatmap, viridis, colorbar "Pearson r", cell values |
 
-Apply top to bottom; first matching row wins. Thresholds are defaults —
-deviate only with a written reason in the spec (`chart_choice_reason`).
+Plus: `summary_table.md` (per numeric column n/missing/mean/SD/median/
+Q1/Q3/min/max; target by group n/mean/SD/median/Q1/Q3), `chart_spec.json`
+(`panels[]`, every panel auditable), `figure.png` 300 dpi + `figure.pdf`
+(SVG optional), `plot.py` + `chart_audit.py` (both, so the figure is
+independently re-runnable and re-auditable), `caption.md` with the
+mandatory statistics line per panel, `audit_report.json` (`ok: true`),
+`result.json`. If the data cannot support a panel (e.g. no group column
+and no ordinal levels), substitute per the decision table and record the
+substitution in assumptions; if a required artifact is missing, status
+is `partial` (see status table), never silently `ok`.
+
+### Variable selection rules (deterministic; override only with reason)
+
+- **Group column**: explicit instruction > categorical column whose name
+  hints class/species/cultivar/group/category/label/treatment/类别/组别/
+  品种/处理 with 2–12 levels > first categorical column with 2–12 levels.
+  A numeric column with a group-hint name and ≤12 integer levels counts
+  as categorical (e.g. Wine cultivar 1/2/3 — labels, not quantities).
+- **Target column**: explicit instruction > numeric name hint
+  (target/outcome/response/strength/yield/目标/因变量/强度) > if a group
+  column exists, the numeric column with the largest between-group
+  variance share (eta², most group-discriminating) > last numeric column.
+- **Key predictor**: numeric column with largest |Pearson r| against the
+  target (profile output is already ranked); report r and n in caption.
+- **Ordinal fallback**: no group column but a discrete numeric column
+  with 3–30 integer levels (e.g. Concrete age) ⇒ panel (c) is mean ± SD
+  bar per level; levels are categories, never a continuous line.
+- Record chosen target/group/predictor and the rule that fired in
+  `result.json` assumptions. `--make-spec --target X --group Y` overrides.
+
+## Chart selection decision table (only implemented chart types)
+
+Apply top to bottom; first matching row wins; record the row and the
+rejected alternative in `chart_choice_reason`. plot.py implements
+exactly: line, scatter, bar (raw/aggregated/horizontal), box, histogram,
+heatmap. Do not promise anything else (no pie, no dual axis, no stacked
+100% bar, no 3D — if proportions are asked, use an aggregated bar of
+counts/shares with the share computation declared, or two panels).
 
 | Condition | Chart | Notes |
 |---|---|---|
 | 0 usable numeric columns or 0 rows | none | `status: no_chart` report |
 | x datetime/ordered numeric, y numeric, ≥3 points | line + markers | markers always when points ≤ 50 |
-| x numeric, y numeric, no ordering meaning | scatter | add fit line only if requested; report R²/n if shown |
-| x categorical (≤12 levels), y numeric, replicates per level | box + jittered raw points | never mean-bar alone when n ≤ 30 per group |
-| x categorical (≤12 levels), y numeric, one value per level | bar (y from 0) | value labels on bars |
-| x categorical >12 levels | horizontal bar, sorted | or top-12 + "other" only if declared |
-| single numeric column, distribution asked | histogram | bin rule: Freedman–Diaconis; declare bin width |
-| two categorical / matrix values | heatmap | perceptually uniform colormap (viridis/cividis), colorbar with unit |
-| proportions of a whole, ≤5 parts | stacked bar (100%) | pie charts are banned |
+| x numeric, y numeric, no ordering meaning | scatter | group_by color+marker; fit line only if requested, report R²/n |
+| x categorical ≤12 levels, y numeric, replicates, min group n ≥ 3 | box + jittered raw points | never mean-bar alone when distribution matters |
+| x categorical, y numeric, one value/level or small n per group | aggregated bar mean ± SD | value + n labels, y from 0 |
+| x categorical >12 levels | horizontal sorted bar, top-11 + "Other" | `category_limit` declared, pooling recomputed |
+| single numeric column, distribution | histogram | Freedman–Diaconis edges + counts declared |
+| ≥4 numeric columns, different scales | correlation heatmap | unitless r; never shared axis/dual axis |
+| group × numeric columns matrix | group-mean heatmap | standardize per column (declared) if scales differ |
+| missing/quality overview | missing-count bar | zeros shown, not hidden |
 | two y-scales requested | two panels sharing x | dual-axis charts are banned |
 
-Banned by default: pie/donut, dual y-axis, rainbow/jet colormap, 3D charts,
-connecting categorical points with lines, mean-only bars hiding small-n
-distributions, truncated bar axes without justification.
+Banned: pie/donut, dual y-axis, rainbow/jet, 3D, connecting categorical
+points with lines, mean-only bars hiding small-n distributions,
+truncated bar axes without justification, significance stars without a
+named test.
 
-## Chart spec schema (chart_spec.json)
+## Chart spec schema v2 (chart_spec.json)
+
+Generate it with `--make-spec`; edit only with re-audit. Top level:
 
 ```json
 {
-  "chart_type": "bar|line|scatter|box|histogram|heatmap",
-  "title": "non-empty",
-  "x_label": "non-empty", "x_unit": "unit or 'dimensionless'",
-  "y_label": "non-empty", "y_unit": "unit or 'dimensionless'",
-  "x_axis": {"min": 0, "max": 10, "scale": "linear|log"},
-  "y_axis": {"min": 0, "max": 100, "scale": "linear|log"},
+  "title": "figure title",
   "missing_value_policy": "error|drop|keep_gap|impute_mean|impute_median",
-  "error_bars": {"present": true, "type": "sd|se|ci95|range", "column": "..."},
-  "truncated_axis_justification": "only when a bar axis is truncated",
-  "chart_choice_reason": "which decision-table row fired",
-  "series": [{"name": "...", "x_column": "...", "y_column": "...",
-              "values": [/* declared y values, must match source exactly */],
-              "categories": [/* for categorical x, must match source */]}]
+  "source_table": "SQLite table name (when data is .db)",
+  "target_column": "...", "group_column": "...",
+  "panels": [ panel, ... ],
+  "summary_table": {"numeric_columns": [...], "group_target": {...}},
+  "notes": ["provenance / selection rules / counts"]
 }
 ```
 
-Axis ranges must cover the full data range (no clipped points). Units in
-the spec must match units declared in data headers (e.g. `yield (%)` ⇒
-`y_unit: "%"`); a mismatch is an audit error, not a warning.
+Panel (a legacy single-panel spec is one panel at top level):
+
+```json
+{
+  "panel_id": "panel_a", "label": "a",
+  "chart_type": "bar|line|scatter|box|histogram|heatmap",
+  "title": "non-empty", "x_label": "...", "x_unit": "unit|dimensionless",
+  "y_label": "...", "y_unit": "unit|dimensionless",
+  "x_axis": {"min": 0, "max": 10, "scale": "linear|log"},
+  "y_axis": {"min": 0, "max": 100, "scale": "linear|log"},
+  "orientation": "horizontal (aggregated bar only)",
+  "error_bars": {"present": true, "type": "sd|se|ci95|range", "column": "..."},
+  "transform": {"type": "standardize|log10|ln", "applies_to": "x|y|both|columns",
+                "params": {"mean": 0.0, "sd": 1.0}},
+  "colorbar": {"min": -1, "max": 1, "label": "Pearson r"},
+  "truncated_axis_justification": "only when a bar axis is truncated",
+  "chart_choice_reason": "decision-table row + rejected alternative",
+  "series": [ series, ... ]
+}
+```
+
+Axis forms: numeric `{"min","max","scale":"linear|log"}`; categorical
+`{"scale":"categorical"}` (no min/max); datetime
+`{"min":"2026-01-01","max":"2026-01-31","scale":"datetime"}` (ISO
+strings). Axis coverage is audited against values actually drawn
+(aggregates ± SD, histogram counts, heatmap matrix vs colorbar,
+transformed values), not raw rows. Clipping drawn values is an error;
+axis span >10× data span and dropping >20% missing under a declared
+policy are warnings (declare them in caption/result), not hard errors.
+
+Series verification — declare at least one, cheapest first:
+
+```json
+{"name": "...", "x_column": "...", "y_column": "...",
+ "group_by": "group column or omit", "aggregation": "none|mean|median|count|sum|missing_count|correlation",
+ "checksum":   {"n": 150, "sum": 0.0, "min": 0.0, "max": 0.0},
+ "x_checksum": {"n": 150, "sum": 0.0, "min": 0.0, "max": 0.0},
+ "values": [/* verbatim y, small n only */],
+ "categories": ["unique levels only, or omit"],
+ "group_values": {"level": 0.0}, "group_sd": {"level": 0.0}, "group_n": {"level": 50},
+ "category_limit": {"max": 12, "other_label": "Other"},
+ "bins": {"edges": [0.0, 1.0], "rule": "freedman-diaconis"}, "bin_counts": [0],
+ "columns": ["numeric columns for heatmap/missing_count"],
+ "matrix": {"row": {"col": 0.0}}}
+```
+
+Rules the audit enforces:
+- **checksum is the default when n > 30** (y) and `x_checksum` likewise
+  for numeric x; datetime x_checksum is `{n, min, max}` ISO strings.
+  `values` verbatim only for small n. Checksums describe RAW source
+  values even when a transform is applied to drawn values.
+- **categories = unique levels** of the categorical/group column, or
+  omitted. Never a per-row list.
+- **group_by + aggregation**: `group_values` required and recomputed;
+  `group_sd` (sample SD, ddof=1) and `group_n` recomputed when present;
+  aggregated bar error bars come from `group_sd`, not a data column.
+  Scatter/line/box grouping uses `aggregation: "none"` (color/marker/
+  boxes only) — never attach mean aggregation to a scatter.
+- **transform** is recomputed: standardize `params.mean/sd` must match
+  the raw column (per-column params object for heatmap `columns`);
+  log10/ln require strictly positive values; order is transform first,
+  then aggregate. Axis label must declare it (plot.py appends
+  "(standardized, z)" / "(log10)").
+- **histogram**: `bins.edges` + `bin_counts` required and recomputed
+  (last bin right-inclusive); values outside edges are an error.
+- **heatmap**: `matrix` required and recomputed (correlation mode, or
+  group_by × columns mean/median); `colorbar` min/max/label required.
+- **missing_count**: `columns` + `group_values` (per-column missing
+  counts) recomputed.
+- Units in spec must match units declared in headers (`yield (%)` ⇒
+  `y_unit: "%"`), case-sensitively: symbols keep their case (`MPa` is not
+  `mpa`); mismatch is an error. `summary_table` numbers are
+  recomputed too. A series declaring no verification is refused.
+
+## Caption template (mandatory statistics line)
+
+`--make-spec --caption-out caption.md` drafts this; keep every statistic,
+edit only wording. Per panel, one statistics line is mandatory:
+
+```
+Figure 1. <what the figure set shows, target/group named>.
+
+(a) <panel title>. n = <n>, mean = <..>, SD = <..>, median = <..>,
+    IQR = [<q1>, <q3>]; bins: Freedman-Diaconis, <k> bins.
+(b) <panel title>. Pearson r = <r> (n = <n>); points are raw observations,
+    color/marker per <group> level.
+(c) <panel title>. <group>: n = <n>, median = <..>, IQR = [<..>, <..>],
+    mean = <..> +/- SD <..>; ... Boxes: median/IQR, points: raw (jittered).
+    [aggregated bar instead: mean +/- SD per group, error bars +/- 1 SD]
+(d) Missing values per column. missing total = <m> across <k> columns;
+    duplicate rows = <d> (excess rows beyond the first occurrence
+    of each identical row); rows = <N>.
+(e) Pearson correlation ... cell values are Pearson r; no significance
+    test was performed.
+
+Missing-value policy: <policy> (missing total = <m>, duplicate rows = <d>
+[excess beyond first occurrence],
+duplicates retained). No significance test was performed; no p-values are
+claimed. Units as declared in source headers ('dimensionless' where none).
+```
+
+Error-bar type and n (or `not_reported`), transform, binning, pooling
+("Other" composition) and any truncation must be stated. Significance
+only per hard rule 2.
 
 ## Workflow
 
-1. **Profile** the data (see Input contract). If unusable → `no_chart` path.
-2. **Choose** chart type via the decision table; record the row that fired.
-3. **Write the spec** before plotting. Declare units, axis ranges covering
-   the data, missing-value policy, error bars (only from real columns).
-4. **Plot** with matplotlib: colorblind-safe palette (Okabe–Ito / Wong),
-   redundant encoding (line style + marker) for multi-series, axis labels
-   as `Quantity (unit)`, font ≥ 8 pt at final size, no chart junk
-   (no background shading, no rainbow, legend must not cover data).
-   Chinese labels: set a CJK-capable font fallback and
-   `axes.unicode_minus = False`; verify no tofu boxes in the render.
-5. **Audit**: `python3 scripts/chart_audit.py --data <data> --spec chart_spec.json`.
-   Fix every error at the source (spec or data handling), re-run until
-   `ok: true`. Keep the final report as `audit_report.json`.
-6. **Visual QA**: open/render the PNG and check: labels readable, ticks not
-   overlapping, legend clear of data, error bars visible, no clipped
-   points, grayscale distinguishability for multi-series.
-7. **Package**: figure files + spec + code + caption + audit report +
-   `result.json`. State assumptions and anything `not_reported`.
+1. **Read the case** (`/input/case.json`, `/input/task.md`): record
+   case_id, output_contract fields, data dictionary semantics/units/
+   constraints. Flag constraint violations; never silently "fix" values.
+2. **Profile** with `--profile` (SQLite: list tables first, see below).
+   Unusable ⇒ `no_chart` path.
+3. **Generate spec + summary + caption** with `--make-spec`
+   (`--target/--group` only when the task/dictionary dictates). Check
+   the chosen target/group/predictor against the data dictionary;
+   adjust titles/labels/units if the dictionary says more.
+4. **Audit**: `chart_audit.py --data ... --spec chart_spec.json`
+   → save stdout as `audit_report.json`. Fix every error at the source.
+5. **Plot**: `plot.py --data ... --spec chart_spec.json --out figure`
+   (refuses unaudited specs). Visual QA the PNG: labels readable, ticks
+   not overlapping, legend clear of data, no clipped points, no tofu
+   glyphs, grayscale distinguishability.
+6. **Result + validate**: write `result.json` (template + mapping rules
+   below), run `validate_output.py --output-dir /app/output --case
+   /input/case.json`; fix or downgrade status per its report.
+
+## SQLite workflow
+
+1. List tables + schema; identify the target table from the data
+   dictionary (never guess among multiple tables).
+2. Extract it once, recording provenance:
+   `chart_audit.py --extract --data <db> --table <T> --out /app/work/data.csv`
+   prints `{source_table, rows, columns, sha256}` — put table name, row
+   count and hash in `result.json` sources/change_records.
+3. Audit/plot either the extracted CSV (preferred, one canonical file)
+   or the .db directly with `--table <T>` / spec `source_table`.
+   plot.py accepts .db + `--table` the same way.
+
+## result.json: template, field mapping, status table
+
+Template: `examples/result_template.json`. Mapping rules:
+- Copy **every** output_contract field from case.json verbatim (name and
+  meaning); never drop/rename. Unfillable field ⇒ keep it, explain in
+  `uncertainty`.
+- Add `case_id` (from case.json), `status`, `chart_type` (actual panel
+  types), `files[]` (actual delivered filenames), `audit_ok` (from
+  audit_report.json), `sources[]` (input file/table, rows, sha256 from
+  audit meta), `assumptions[]` (target/group/predictor + rule fired,
+  units), `warnings[]` (audit warnings verbatim), `uncertainty`,
+  `change_records[]` (policy + counts, duplicates retained, transforms,
+  pooling, extraction), `limits[]` (mandatory when partial).
+
+| Delivery state | status |
+|---|---|
+| figure (PNG+PDF) + spec + plot.py + chart_audit.py + caption with statistics line + summary table + audit `ok:true` + all contract fields | `ok` |
+| any of the above missing/failed (incl. PDF export failure, glyph fallback, audit not ok, panel substituted beyond decision table) | `partial` + `limits[]` naming each gap |
+| no usable numeric data / empty input, report delivered instead of figure | `no_chart` + reason in uncertainty |
+
+`validate_output.py` enforces this table mechanically and writes
+`partial_note.md` when incomplete (`--fix-result` patches status/limits).
 
 ## Exception handling
 
 | Situation | Action |
 |---|---|
-| Empty file / header only | `no_chart` report; audit must fail it, not pass |
-| Missing values present | policy `error` ⇒ stop and report rows; `drop`/`keep_gap` only when purpose allows, always logged |
-| Non-numeric in numeric column | report row numbers; never coerce silently (no stripping `%`/commas without logging) |
-| Outliers | plot them; axis must cover them or use declared log/broken axis with justification; never delete silently |
+| Empty file / header only / empty table | `no_chart` report; audit must fail it, not pass |
+| Missing values | policy declared in spec; `drop` counts in caption/change log; >20% dropped = warning, must be declared, consider `partial` |
+| Duplicate rows | count = excess rows beyond the first occurrence of each identical row, in profile/quality panel/caption; retained by default (Iris bezdek trap); removal only with justification + before/after counts |
+| Non-numeric in numeric column | report rows; never coerce silently (no stripping `%`/commas without logging) |
+| Outliers | plot them; axis covers them or declared log transform; never delete silently |
+| Categories > 12 | horizontal sorted bar, `category_limit` top-11 + "Other" pooled (recomputed); state pooling in caption |
+| Small n (group n < 3, total n < 10) | raw points prominent, box only with points; state n per group; no error bars from n=1 (SD=0 convention declared) |
+| Chinese column names / labels | utf-8/gb18030 read; plot.py checks glyph coverage per font and falls back with a stderr warning — record fallback in limits, check PNG for tofu |
+| Font glyph missing entirely | relabel in English with original name in caption, or deliver + `partial` limit; never ship tofu silently |
+| PNG/PDF/SVG export failure | formats export independently; PNG failure is fatal, PDF/SVG failure degrades to partial with limit recorded |
 | Unit conflict header vs spec | audit error; fix spec to header unit or convert data with logged factor |
-| >200,000 rows | read first 200,000, log truncation, prefer aggregation declared in caption |
-| Unknown schema / mixed types | fall back to profiling report + safest descriptive chart; state assumptions |
-
-## Minimal example
-
-Input `examples/example_data.csv` (temperature vs conversion with SD column)
-→ spec `examples/example_spec.json` (line chart, error bars sd, y 0–100 %)
-→ audit passes (`ok: true`, 16 checks) → plot:
-
-```python
-import csv, json
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-
-spec = json.load(open("examples/example_spec.json", encoding="utf-8"))
-rows = list(csv.DictReader(open("examples/example_data.csv", encoding="utf-8")))
-x = [float(r["temperature (°C)"]) for r in rows]
-y = [float(r["conversion (%)"]) for r in rows]
-sd = [float(r["conversion_sd (%)"]) for r in rows]
-
-plt.rcParams["axes.unicode_minus"] = False
-fig, ax = plt.subplots(figsize=(6, 4.5))
-ax.errorbar(x, y, yerr=sd, marker="o", capsize=3, label="catalyst A")
-ax.set_xlabel("Temperature (°C)")
-ax.set_ylabel("Conversion (%)")
-ax.set_title(spec["title"])
-ax.set_xlim(spec["x_axis"]["min"], spec["x_axis"]["max"])
-ax.set_ylim(spec["y_axis"]["min"], spec["y_axis"]["max"])
-ax.legend(frameon=False)
-fig.tight_layout()
-fig.savefig("figure.png", dpi=300)
-fig.savefig("figure.pdf")
-```
-
-Verify first: `python3 scripts/chart_audit.py --data examples/example_data.csv --spec examples/example_spec.json`
-and `python3 scripts/chart_audit.py --self-test` (17 positive/negative cases).
-
-## Pre-delivery checklist
-
-- [ ] Chart type matches a decision-table row; reason recorded
-- [ ] Every plotted value recomputes from source data (audit `ok: true`)
-- [ ] Title, axis labels, units present and consistent with headers
-- [ ] Axis ranges cover all points; bar axis starts at 0 or justified
-- [ ] Missing/outlier handling declared and logged
-- [ ] Error bars from real data; type + n in caption or `not_reported`
-- [ ] No invented units/n/significance anywhere
-- [ ] Colorblind-safe + grayscale distinguishable; legend clear of data
-- [ ] PNG 300 dpi (+ PDF/SVG when possible); visual QA done
-- [ ] caption.md, audit_report.json, result.json all present
+| Datetime x | ISO axis min/max in spec; line+markers; x_checksum {n,min,max} |
+| Scale differences (Wine-like) | correlation heatmap or declared standardization; never dual axis |
+| >200,000 rows | read first 200,000, log truncation, prefer declared aggregation |
+| Unknown schema / mixed types | profile + safest descriptive panels; state assumptions |
 
 ## Harbor execution contract (this challenge, verified from task page)
 
 Challenge: 科研数据可视化 (difficulty 1), 3 fixed cases run A/B against a
-baseline agent without the Skill. The evaluator installs this Skill under
-`/skills/weekly-skill` and runs the official DeepSeek Harness per case.
+baseline agent without the Skill. Skill installed at
+`/skills/weekly-skill`; work `/app/work`; output `/app/output`.
+Budget: 64 model requests, 900 s, 16384 tokens/response, 3 cases × 3
+repetitions. Be deterministic and economical: profile once, generate
+spec once, audit once, plot once, validate once, fix only reported
+errors. No exploratory loops, no hand transcription.
 
-- Input: `/input/case.json` + `/input/task.md`. Read both first; the
-  `output_contract` in case.json defines required result fields.
-- Work directory: `/app/work`. Final results: `/app/output`, including
-  `result.json` containing **all original output_contract fields plus
-  `case_id`**. Never drop or rename contract fields; add extra fields only
-  in addition.
-- `result.json` must honestly carry: status, sources/evidence locations,
-  uncertainty, and change records (what was cleaned/transformed and why).
-  Partial results must identify their limits explicitly.
-- Editable outputs (code, spec, tables) must also be rendered as PDF/PNG
-  previews in `/app/output`.
-- Budget: 64 model requests, 900 s, 16384 tokens/response, 3 cases x 3
-  repetitions. Be deterministic and economical: profile once, decide by
-  rule, plot once, audit once, fix only audit errors. No exploratory loops.
-- Skill resources: at most 50 UTF-8 text files, 500 KB each, 2 MB total,
-  no symlinks, no credentials.
+Exact command sequence (adapt only `<data>`/`<table>`/case fields):
+
+```bash
+mkdir -p /app/work /app/output
+cat /input/case.json /input/task.md
+# SQLite input only: list tables, extract target table, record provenance
+python3 /skills/weekly-skill/scripts/chart_audit.py --extract \
+  --data <db> --table <T> --out /app/work/data.csv
+python3 /skills/weekly-skill/scripts/chart_audit.py --profile \
+  --data /app/work/data.csv > /app/work/profile.json
+python3 /skills/weekly-skill/scripts/chart_audit.py --make-spec \
+  --data /app/work/data.csv --out /app/work/chart_spec.json \
+  --summary-out /app/output/summary_table.md \
+  --caption-out /app/output/caption.md
+python3 /skills/weekly-skill/scripts/chart_audit.py \
+  --data /app/work/data.csv --spec /app/work/chart_spec.json \
+  > /app/output/audit_report.json
+python3 /skills/weekly-skill/scripts/plot.py \
+  --data /app/work/data.csv --spec /app/work/chart_spec.json \
+  --out /app/output/figure
+cp /app/work/chart_spec.json /app/output/chart_spec.json
+cp /skills/weekly-skill/scripts/plot.py /app/output/plot.py
+cp /skills/weekly-skill/scripts/chart_audit.py /app/output/chart_audit.py
+# write /app/output/result.json per template/mapping/status table, then:
+python3 /skills/weekly-skill/scripts/validate_output.py \
+  --output-dir /app/output --case /input/case.json
+```
+
+For CSV/JSON input skip `--extract` and point `--data` at the input file
+(copy it to `/app/work/data.csv` first if it is CSV, so delivered code
+re-runs against a known path; record the original path + hash in
+sources). Editable outputs (code/spec/tables) are also rendered as
+figure.png/figure.pdf previews. Skill resources: ≤50 UTF-8 text files,
+500 KB each, 2 MB total, no symlinks, no credentials.
 
 ### The three fixed datasets
 
 Concrete (UCI, 1030 rows), Iris (150 rows, bezdek variant), Wine
-(178 rows), delivered as full snapshots plus a real SQLite database.
-Design for these table shapes, but verify everything from the case's own
-data dictionary / field semantics / constraints — do not hard-code assumed
-column meanings:
+(178 rows), full snapshots plus a real SQLite database. Design for these
+shapes, but verify from the case's own data dictionary — do not
+hard-code column meanings:
 
-1. Read the data dictionary first; record field semantics, units, and
-   constraints (e.g. non-negative ages/strengths, class labels) before
-   plotting. Flag constraint violations in the quality log, never silently
-   "fix" source values.
-2. Preserve: original values snapshot (hash + row count), the rules applied,
-   results, chart + plotting code, and quality checks. Every transformation
-   goes in the change log with before/after counts.
-3. Dataset-specific traps to check explicitly:
-   - Concrete: skewed ingredient distributions, zero-inflation in admixture
-     columns, age as discrete levels (treat as categorical/ordinal, not
-     continuous line), target in MPa.
-   - Iris (bezdek variant): known duplicate/erroneous rows in this variant;
-     report duplicates found, do not deduplicate silently; class balance
-     check (expect ~50/50/50, verify, don't assume).
-   - Wine: 13 features on wildly different scales; any shared axis or
-     heatmap requires declared standardization; class labels are cultivars,
-     not ordered quantities.
-4. SQLite input: list tables, read schema, and audit the extracted table
-   with `scripts/chart_audit.py` (it accepts .db/.sqlite directly).
+1. Read the data dictionary first; record semantics, units, constraints
+   (non-negative ages/strengths, class labels). Flag violations in the
+   quality log; never silently fix source values.
+2. Preserve original snapshot (hash + row count), rules applied,
+   results, chart + code, quality checks; every transformation in the
+   change log with before/after counts.
+3. Traps: Concrete — skewed ingredients, zero-inflated admixture
+   columns, age is discrete levels (ordinal panel c, not continuous
+   line), target MPa. Iris bezdek — known duplicate/erroneous rows:
+   report duplicates, do not deduplicate silently; verify class balance
+   (~50/50/50 expected, don't assume). Wine — 13 features on wildly
+   different scales: correlation heatmap / declared standardization,
+   never shared axis; class labels are cultivars, not quantities.
+4. SQLite: follow the SQLite workflow above; audit accepts .db with
+   `--table`/`source_table` directly.
 
 ### Five breakthrough directions (scoring focus)
 
-1. **Chart choice**: recommend by data type + purpose, and state why the
-   obvious alternatives are rejected (e.g. unordered categories ⇒ no pie;
-   time series ⇒ no grouped bars).
-2. **Encoding**: prefer position/length over angle/area; too many
-   categories ⇒ facet or horizontal sorted bars; scale differences ⇒
-   standardize (declared) or facet, never dual axis; log transform only
-   for strictly positive skewed data, declared on the axis.
-3. **Annotation & caption**: axis titles, units, legend, error-bar
-   definition (SD/SE/CI), significance, sample size n, statistical method;
-   caption must be readable standalone.
-4. **Readability**: font sizes, whitespace, light grid, colorblind-safe and
-   grayscale-distinguishable palette, panel labels (a/b/c), readable at
-   single-column width (~85 mm).
-5. **Publication export**: vector (PDF/SVG) or ≥300 dpi PNG, embedded
-   fonts, Chinese/symbol glyphs verified (no tofu), column-width matched,
-   minimum line width / font size respected.
+1. **Chart choice**: by data type + purpose, with rejected alternatives
+   stated in `chart_choice_reason` (unordered categories ⇒ no pie;
+   time series ⇒ no grouped bars; scatter ⇒ no mean aggregation).
+2. **Encoding**: position/length over angle/area; many categories ⇒
+   horizontal sorted bar + pooling; scale differences ⇒ standardize
+   (declared, recomputed) or facet; log only for strictly positive
+   skewed data, declared on axis.
+3. **Annotation & caption**: titles, units, legend, error-bar definition,
+   n per group, statistics line, method; caption readable standalone;
+   significance only with named test + statistic.
+4. **Readability**: font ≥8 pt, whitespace, light grid, Okabe–Ito
+   colorblind-safe palette + marker redundancy, panel labels (a/b/c),
+   readable at single-column width (~85 mm) for single panels.
+5. **Publication export**: PDF vector + 300 dpi PNG (SVG optional),
+   embedded fonts (pdf.fonttype 42), glyph coverage checked, independent
+   per-format degradation.
 
-Typical failures to actively prevent: chart/data mismatch, truncated
-baseline, log axis read as linear, color/grayscale indistinguishability,
-category overload in one panel, missing units/legend, undefined error bars,
-low-resolution or garbled-font export, non-reproducible process.
+Typical failures to actively prevent: single-chart partial delivery,
+chart/data mismatch, hand-transcribed numbers, truncated baseline, log
+axis read as linear, color/grayscale indistinguishability, category
+overload, missing units/legend/n, undefined error bars, low-resolution
+or tofu export, non-reproducible process, claiming `ok` when partial.
 
 ### Scoring map (100 + 5 GitHub)
 
-- Actual effect 40 (completion 15, correctness 15, defects 5, verifiability
-  5): real figure + plotting code + caption; numbers/axes/units/legend/
-  significance/colorbar consistent with source; independently re-runnable.
-- Usage gain 25 (quality 15, efficiency 5, verifiable gain 5): decision
-  table + audit script make the with-Skill run measurably better/faster.
-- Innovation gain 15 (new capability 5, method 5, evidence 5): chart
-  recommendation with rejection reasons, consistency audit, export spec,
-  color-vision check, auto caption.
+- Actual effect 40 (completion 15, correctness 15, defects 5,
+  verifiability 5): complete figure set + code + caption + summary;
+  numbers/axes/units/legend/colorbar consistent; independently
+  re-runnable (plot.py + chart_audit.py delivered together).
+- Usage gain 25 (quality 15, efficiency 5, verifiable gain 5):
+  --make-spec generation + decision rules + audit + validate make the
+  with-Skill run measurably more complete and faster, no transcription.
+- Innovation gain 15 (new capability 5, method 5, evidence 5):
+  complete-delivery panel set, variable-selection rules, consistency
+  audit incl. transforms/aggregates, auto caption statistics, status
+  validation.
 - Reliability 10 (flexibility 3, stability 4, exceptions 3): wide/long
-  tables, Chinese column names, datetimes, scale differences, missing/
+  tables, Chinese names, datetimes, scale differences, missing/
   outliers/duplicates, small n, category overload, export/font failures.
 - Ecosystem 10 (docs 3, reusability 4, sharing 3): this file, README,
-  examples, GitHub link in GITHUB_URL.txt.
+  examples, LICENSE, GitHub link in GITHUB_URL.txt.
+
+## Minimal example
+
+```bash
+python3 scripts/chart_audit.py --self-test
+python3 scripts/chart_audit.py --profile --data examples/iris_synthetic.csv
+python3 scripts/make_spec.py --data examples/iris_synthetic.csv \
+  --out /tmp/chart_spec.json --summary-out /tmp/summary_table.md \
+  --caption-out /tmp/caption.md
+python3 scripts/chart_audit.py --data examples/iris_synthetic.csv \
+  --spec examples/iris_panels_spec.json
+python3 scripts/plot.py --data examples/iris_synthetic.csv \
+  --spec examples/iris_panels_spec.json --out /tmp/figure
+```
+
+`examples/` also has a line+SD spec, a grouped box spec and an
+aggregated mean±SD bar spec, each auditable against its CSV.
+
+## Pre-delivery checklist
+
+- [ ] Complete set: panels (a)–(d) (+e when ≥4 numeric), summary table
+- [ ] Target/group/predictor chosen by rule, recorded in assumptions
+- [ ] Every number generated/recomputed (audit `ok: true`), no transcription
+- [ ] Titles, axis labels, units consistent with headers/dictionary
+- [ ] Axes cover drawn values; bar axes from 0 or justified; transforms declared
+- [ ] Missing/duplicate/outlier handling declared with counts
+- [ ] Caption statistics line per panel; error bars defined; n stated
+- [ ] No invented units/n/significance; significance only with named test
+- [ ] Colorblind-safe + grayscale distinguishable; legend clear; no tofu
+- [ ] PNG 300 dpi + PDF; visual QA done; export failures recorded as limits
+- [ ] plot.py + chart_audit.py + spec + caption + summary + audit in output
+- [ ] result.json: all contract fields + case_id; status per table;
+      validate_output.py run and obeyed
