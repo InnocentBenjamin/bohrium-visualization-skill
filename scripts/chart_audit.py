@@ -20,6 +20,15 @@ One file, Python 3 standard library only. Modes:
     # extract one SQLite table to CSV, recording table/rows/sha256
     python3 chart_audit.py --extract --data case.db --table iris --out data.csv
 
+    # one-command SAFE BASELINE delivery (step 1 only, not finished work):
+    # make-spec + audit + plot.py + copy code + result.json (every
+    # output_contract field) + validate; any failure still writes an honest
+    # partial/no_chart result.json and exits 1 with the fix to apply.
+    # Step 2 (mandatory, see SKILL.md): refine/check against task+dictionary,
+    # re-run this same command with --target/--group/--title if needed.
+    python3 chart_audit.py --deliver --data data.csv \
+        --case /input/case.json --out-dir /app/output
+
     python3 chart_audit.py --self-test
 
 Exit code 0 = pass, 1 = audit failed / incomplete, 2 = usage / IO error.
@@ -59,7 +68,9 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -1883,6 +1894,428 @@ def render_caption_md(spec, data, info, target, group, dup, missing):
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------- deliver
+# One-command safe baseline. This is step 1 of 2 (see SKILL.md): it removes
+# the mechanical failure modes (missed cp, hand-written result.json dropped
+# contract fields, crash with no output) so the agent's remaining effort
+# goes to the mandatory step-2 refinement check against the task/data
+# dictionary. It deliberately adds NO chart features beyond make-spec.
+REFINEMENT_PENDING = (
+    "REFINEMENT CHECK PENDING (step 2 mandatory): verify target/group/"
+    "predictor, titles and units against task.md + data dictionary, visually "
+    "inspect figure.png, check caption statistics and audit warnings; then "
+    "replace this line with what was checked/changed (re-run --deliver with "
+    "--target/--group/--title/--refinement-note if anything mismatched). "
+    "Do not deliver with this line still present.")
+REQUIRED_OUTPUT_FILES = ["figure.png", "figure.pdf", "plot.py",
+                         "chart_audit.py", "chart_spec.json", "caption.md",
+                         "audit_report.json", "summary_table.md",
+                         "result.json"]
+
+
+def _read_case(case_path):
+    """Tolerant case.json read: strict JSON first; on failure salvage
+    case_id + output_contract field names so result.json stays complete."""
+    if not case_path:
+        return {}
+    try:
+        with open(case_path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        return {"_parse_warning": f"case file unreadable: {e}"}
+    try:
+        case = json.loads(text)
+        if isinstance(case, dict):
+            return case
+        return {"_parse_warning": "case.json is not a JSON object"}
+    except json.JSONDecodeError as e:
+        case = {"_parse_warning": f"case.json unparseable ({e}); "
+                                  "case_id/fields salvaged by pattern"}
+        m = re.search(r'"case_id"\s*:\s*"([^"]+)"', text)
+        if m:
+            case["case_id"] = m.group(1)
+        fields = re.findall(r'"name"\s*:\s*"([^"]+)"', text)
+        if not fields:
+            seg = re.search(r'"output_contract"\s*:\s*(\{.*?\}|\[.*?\])',
+                            text, re.S)
+            if seg:
+                fields = re.findall(r'"([A-Za-z_][A-Za-z0-9_]*)"\s*[:,]',
+                                    seg.group(1))
+        if fields:
+            case["output_contract"] = {"fields": list(dict.fromkeys(fields))}
+        return case
+
+
+def _contract_fields(case):
+    if not case or not isinstance(case, dict):
+        return []
+    contract = case.get("output_contract") or case.get("contract") or {}
+    fields = []
+    if isinstance(contract, dict):
+        raw = contract.get("fields") or contract.get("required_fields") \
+            or contract.get("required") or contract.get("outputs")
+        if isinstance(raw, list):
+            fields = raw
+        elif isinstance(raw, dict):
+            fields = list(raw.keys())
+        else:
+            fields = [k for k in contract
+                      if k not in ("description", "notes", "type")]
+    elif isinstance(contract, list):
+        fields = contract
+    out = []
+    for x in fields:
+        name = (x.get("name") or x.get("field") or x.get("key")) \
+            if isinstance(x, dict) else x
+        if name and str(name) not in out:
+            out.append(str(name))
+    return out
+
+
+def _contract_value(field, known, summary_text):
+    """Substantive value for an output_contract field: known facts first,
+    keyword-matched real content next, a self-contained computed summary
+    last -- never a bare placeholder or file pointer alone."""
+    if field in known:
+        return known[field]
+    low = field.lower()
+    if any(k in low for k in ("figure", "chart", "plot", "image")):
+        return known.get("chart_type", summary_text)
+    if any(k in low for k in ("caption", "interpret", "finding",
+                              "conclusion", "insight", "summary",
+                              "description", "result_text", "answer")):
+        return summary_text
+    if any(k in low for k in ("method", "approach", "rationale",
+                              "chart_choice", "selection")):
+        return ("Panels and variables chosen by the documented decision "
+                "table / variable-selection rules in chart_spec.json "
+                "(chart_choice_reason per panel); every number generated "
+                "and recomputed by chart_audit.py, no hand transcription. "
+                + summary_text)
+    if any(k in low for k in ("quality", "missing", "duplicate",
+                              "outlier", "anomal")):
+        return known.get("data_quality", summary_text)
+    if any(k in low for k in ("limit", "caveat", "uncertain", "weakness")):
+        return known.get("limits") or known.get("uncertainty", summary_text)
+    if any(k in low for k in ("assumption",)):
+        return known.get("assumptions", summary_text)
+    if any(k in low for k in ("warning",)):
+        return known.get("warnings", [])
+    if any(k in low for k in ("source", "provenance", "input")):
+        return known.get("sources", summary_text)
+    if any(k in low for k in ("change", "transform", "clean")):
+        return known.get("change_records", summary_text)
+    if any(k in low for k in ("file", "artifact", "output", "deliverable")):
+        return known.get("files", [])
+    if any(k in low for k in ("audit", "verif", "check", "reproduc")):
+        return {"audit_ok": known.get("audit_ok"),
+                "how": "re-run chart_audit.py --data <data> --spec "
+                       "chart_spec.json and plot.py --data <data> --spec "
+                       "chart_spec.json --out figure"}
+    if any(k in low for k in ("statistic", "descriptive", "summary_stat",
+                              "table")):
+        return ("summary_table.md (per-column n/missing/mean/SD/median/"
+                "Q1/Q3/min/max and target by group); caption.md carries "
+                "the per-panel statistics lines. " + summary_text)
+    if any(k in low for k in ("variable", "target", "group", "predictor",
+                              "column")):
+        return {"target_column": known.get("target_column"),
+                "group_column": known.get("group_column")}
+    if any(k in low for k in ("sample", "n_rows", "row_count", "size")):
+        return known.get("rows")
+    if any(k in low for k in ("recommend", "next_step", "action")):
+        return ("Read caption.md statistics lines with the figure; no "
+                "significance test was performed, so group differences "
+                "are descriptive until a named test is run.")
+    return summary_text
+
+
+def _write_json(path, obj):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+
+
+def _deliver_result(case, known, summary_text):
+    result = dict(known)
+    for field in _contract_fields(case):
+        if field not in result:
+            result[field] = _contract_value(field, known, summary_text)
+    return result
+
+
+def deliver(data_path, out_dir, case_path=None, table=None, target=None,
+            group=None, title=None, refinement_note=None):
+    """Safe-baseline delivery; never raises. Returns (report, exit_code).
+    Exit 0 = complete baseline written (step-2 refinement still mandatory);
+    exit 1 = partial/no_chart written, report['action_required'] says what
+    to fix and re-run (recoverable errors must be fixed, not accepted)."""
+    case = _read_case(case_path)
+    case_id = case.get("case_id", "unknown")
+    limits = []
+    if case.get("_parse_warning"):
+        limits.append(case["_parse_warning"])
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as e:
+        return ({"ok": False, "status": "partial",
+                 "action_required": f"cannot create output dir {out_dir}: {e}",
+                 "limits": [str(e)]}, 1)
+
+    def finish(known, summary_text, action):
+        result = _deliver_result(case, known, summary_text)
+        try:
+            _write_json(os.path.join(out_dir, "result.json"), result)
+        except OSError as e:
+            limits.append(f"cannot write result.json: {e}")
+        report = {"ok": known.get("status") == "ok",
+                  "status": known.get("status"), "out_dir": out_dir,
+                  "case_id": case_id,
+                  "target_column": known.get("target_column"),
+                  "group_column": known.get("group_column"),
+                  "panels": known.get("panels", []),
+                  "audit_ok": known.get("audit_ok"),
+                  "warnings": known.get("warnings", []),
+                  "limits": result.get("limits", limits),
+                  "files": result.get("files", []),
+                  "action_required": action}
+        return report, 0 if report["ok"] else 1
+
+    def copy_code():
+        copied = []
+        for name in ("plot.py", "chart_audit.py"):
+            src = os.path.join(here, name)
+            dst = os.path.join(out_dir, name)
+            try:
+                if os.path.isfile(src) and \
+                        os.path.abspath(src) != os.path.abspath(dst):
+                    shutil.copyfile(src, dst)
+                if os.path.isfile(dst):
+                    copied.append(name)
+            except OSError as e:
+                limits.append(f"cannot copy {name} into output: {e}")
+        return copied
+
+    try:
+        spec, summary_md, caption_md = make_spec(
+            data_path, table=table, target=target, group=group, title=title)
+        if spec is None:
+            errors = summary_md if isinstance(summary_md, list) else [str(summary_md)]
+            no_chart = any(any(tok in e.lower() for tok in
+                               ("no numeric", "no chart", "empty",
+                                "no rows", "no usable"))
+                           for e in errors)
+            status = "no_chart" if no_chart else "partial"
+            limits.extend(errors)
+            copy_code()
+            with open(os.path.join(out_dir, "caption.md"), "w",
+                      encoding="utf-8") as f:
+                f.write("# No chart produced\n\nInput "
+                        f"`{data_path}`"
+                        + (f" table `{table}`" if table else "")
+                        + " could not be charted:\n\n"
+                        + "".join(f"- {e}\n" for e in errors)
+                        + "\nn = not_reported; no values were invented and "
+                          "no significance test was performed.\n")
+            _write_json(os.path.join(out_dir, "audit_report.json"),
+                        {"ok": False, "errors": errors, "warnings": []})
+            summary_text = (f"No chart produced for case {case_id}: "
+                            + "; ".join(errors)
+                            + ". See caption.md; no values invented.")
+            known = {
+                "case_id": case_id, "status": status, "audit_ok": False,
+                "chart_type": "none (no_chart)" if no_chart else "none",
+                "target_column": target, "group_column": group, "rows": None,
+                "files": sorted(set(os.listdir(out_dir)) | {"result.json"}),
+                "sources": [f"input: {data_path}"
+                            + (f" table: {table}" if table else "")],
+                "assumptions": [refinement_note or REFINEMENT_PENDING],
+                "warnings": [], "uncertainty": "; ".join(errors),
+                "change_records": ["no data values changed; no chart made"],
+                "data_quality": errors, "limits": list(limits),
+            }
+            action = ("RECOVERABLE? If the error names a wrong column/table/"
+                      "path, fix it and re-run --deliver; only accept "
+                      f"{status} if the input truly has no usable numeric "
+                      "data. Then still do the step-2 check on caption.md.")
+            return finish(known, summary_text, action)
+
+        spec_path = os.path.join(out_dir, "chart_spec.json")
+        _write_json(spec_path, spec)
+        with open(os.path.join(out_dir, "summary_table.md"), "w",
+                  encoding="utf-8") as f:
+            f.write(summary_md)
+        with open(os.path.join(out_dir, "caption.md"), "w",
+                  encoding="utf-8") as f:
+            f.write(caption_md)
+        rep = audit(data_path, spec_path, table=table,
+                    command="chart_audit.py --deliver (safe baseline)")
+        audit_dict = audit_report_dict(rep)
+        _write_json(os.path.join(out_dir, "audit_report.json"), audit_dict)
+        warnings = list(rep.warnings)
+        if rep.errors:
+            limits.append("audit errors: " + "; ".join(rep.errors))
+        # plot via sibling plot.py (matplotlib); failure degrades, not crash
+        plot_py = os.path.join(here, "plot.py")
+        if os.path.isfile(plot_py):
+            cmd = [sys.executable, plot_py, "--data", str(data_path),
+                   "--spec", spec_path,
+                   "--out", os.path.join(out_dir, "figure")]
+            if table:
+                cmd += ["--table", table]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True,
+                                      timeout=300)
+                if proc.returncode != 0:
+                    tail = (proc.stderr or proc.stdout or "").strip()[-500:]
+                    limits.append(f"plot.py failed (exit {proc.returncode}): "
+                                  f"{tail}")
+                elif proc.stderr.strip():
+                    warnings.append("plot.py: " + proc.stderr.strip()[-500:])
+            except (OSError, subprocess.TimeoutExpired) as e:
+                limits.append(f"plot.py could not run: {e}")
+        else:
+            limits.append("plot.py not found next to chart_audit.py; "
+                          "figure not rendered")
+        copy_code()
+        for name in REQUIRED_OUTPUT_FILES:
+            if name != "result.json" and not os.path.isfile(
+                    os.path.join(out_dir, name)):
+                limits.append(f"missing required file {name}")
+        panels = [f"({pn['label']}) {pn['chart_type']}: {pn['title']}"
+                  for pn in spec["panels"]]
+        quality = rep.quality or {}
+        missing_total = sum((quality.get("missing_by_column") or {}).values())
+        rows = quality.get("rows")
+        try:
+            digest = sha256_file(data_path)
+        except OSError:
+            digest = "unavailable"
+        summary_text = (
+            f"Multi-panel figure ({'; '.join(panels)}) for target "
+            f"{spec['target_column']!r}"
+            + (f" grouped by {spec['group_column']!r}"
+               if spec.get("group_column") else " (no group column)")
+            + f", from {rows} rows of {data_path}"
+            + (f" table {table}" if table else "")
+            + f"; missing total = {missing_total}, duplicate rows = "
+              f"{quality.get('duplicate_rows')} "
+              f"({DUPLICATE_ROWS_DEFINITION}, retained); audit "
+              f"ok = {not rep.errors}. Per-panel statistics (n, mean/SD, "
+              "median/IQR, r) are in caption.md, full descriptives in "
+              "summary_table.md. No significance test was performed; no "
+              "p-values are claimed.")
+        assumptions = list(spec.get("notes", []))
+        assumptions.append(refinement_note or REFINEMENT_PENDING)
+        known = {
+            "case_id": case_id,
+            "status": "ok" if not limits else "partial",
+            "audit_ok": not rep.errors,
+            "chart_type": "multi-panel: " + "; ".join(panels),
+            "panels": panels,
+            "target_column": spec["target_column"],
+            "group_column": spec.get("group_column"),
+            "rows": rows,
+            "files": [n for n in REQUIRED_OUTPUT_FILES
+                      if n == "result.json" or os.path.isfile(
+                          os.path.join(out_dir, n))],
+            "sources": [f"input: {data_path}"
+                        + (f" table: {table}" if table else "")
+                        + f" rows: {rows} sha256: {digest}"],
+            "assumptions": assumptions,
+            "warnings": warnings,
+            "uncertainty": ("; ".join(warnings) if warnings else
+                            "none beyond the declared missing/duplicate "
+                            "counts; units as declared in source headers "
+                            "('dimensionless' where none)"),
+            "change_records": [
+                f"missing_value_policy: {spec['missing_value_policy']} "
+                f"(missing total = {missing_total})",
+                f"duplicate rows = {quality.get('duplicate_rows')} "
+                f"({DUPLICATE_ROWS_DEFINITION}); retained, not removed",
+                "no source values changed; spec/caption/summary generated "
+                "by chart_audit.py --deliver, no hand transcription"],
+            "data_quality": {
+                "rows": rows,
+                "duplicate_rows": quality.get("duplicate_rows"),
+                "missing_by_column": quality.get("missing_by_column")},
+            "limits": list(limits),
+        }
+        # write provisional result, then let validate_output.py judge it
+        _write_json(os.path.join(out_dir, "result.json"),
+                    _deliver_result(case, known, summary_text))
+        validator = os.path.join(here, "validate_output.py")
+        if os.path.isfile(validator):
+            cmd = [sys.executable, validator, "--output-dir", out_dir,
+                   "--fix-result"]
+            if case_path:
+                cmd += ["--case", case_path]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True,
+                                      timeout=120)
+                vrep = json.loads(proc.stdout) if proc.stdout.strip() else {}
+                if vrep.get("status_recommendation") == "partial":
+                    known["status"] = "partial"
+                    for lim in vrep.get("limits", []):
+                        if lim not in limits:
+                            limits.append(lim)
+                    known["limits"] = list(limits)
+            except (OSError, subprocess.TimeoutExpired,
+                    json.JSONDecodeError) as e:
+                warnings.append(f"validate_output.py could not run: {e}")
+                known["warnings"] = warnings
+        if known["status"] == "ok":
+            action = ("STEP 2 MANDATORY refinement check (baseline is NOT "
+                      "finished work): compare target/group/predictor, "
+                      "titles, units against task.md + data dictionary; "
+                      "visually inspect figure.png (overlap/clipping/tofu/"
+                      "crowded or low-information panels); verify caption "
+                      "statistics + audit warnings. Mismatch => re-run "
+                      "--deliver with --target/--group/--title and "
+                      "--refinement-note '<what changed>'; match => re-run "
+                      "or edit result.json assumptions to replace the "
+                      "REFINEMENT CHECK PENDING line with what was checked "
+                      "and why the default design was kept. Then re-run "
+                      "validate_output.py.")
+        else:
+            action = ("PARTIAL baseline written (no crash). Fix the limits "
+                      "above if recoverable (wrong column/table/path, plot "
+                      "failure) and re-run --deliver; do not accept partial "
+                      "for a fixable error. Then do the step-2 refinement "
+                      "check before delivering.")
+        return finish(known, summary_text, action)
+    except Exception as e:  # last-resort anti-crash: honest partial result
+        limits.append(f"deliver failed: {type(e).__name__}: {e}")
+        try:
+            copy_code()
+            if not os.path.isfile(os.path.join(out_dir, "caption.md")):
+                with open(os.path.join(out_dir, "caption.md"), "w",
+                          encoding="utf-8") as f:
+                    f.write("# Partial delivery\n\nBaseline generation "
+                            f"failed: {e}\n\nn = not_reported; no values "
+                            "were invented.\n")
+        except Exception:
+            pass
+        summary_text = (f"Partial delivery for case {case_id}: baseline "
+                        f"generation failed ({e}); see limits. No values "
+                        "were invented.")
+        known = {
+            "case_id": case_id, "status": "partial", "audit_ok": False,
+            "chart_type": "none", "target_column": target,
+            "group_column": group, "rows": None,
+            "files": sorted(set(os.listdir(out_dir)) | {"result.json"})
+            if os.path.isdir(out_dir) else ["result.json"],
+            "sources": [f"input: {data_path}"],
+            "assumptions": [refinement_note or REFINEMENT_PENDING],
+            "warnings": [], "uncertainty": str(e),
+            "change_records": ["no source values changed"],
+            "data_quality": [str(e)], "limits": list(limits),
+        }
+        return finish(known, summary_text,
+                      "Fix the failure in limits and re-run --deliver; "
+                      "this partial result is a safety net, not a delivery.")
+
+
 # ---------------------------------------------------------------- self-test
 GOOD_CSV = "time (min),yield (%)\n0,12.5\n10,38.0\n20,61.5\n30,80.0\n"
 GOOD_SPEC = {
@@ -2311,6 +2744,76 @@ def self_test():
         empty_ok = not profile(empty_db).get("ok")
         print(f"[{'OK ' if empty_ok else 'FAIL'}] sqlite_empty_table_rejected")
         failures += 0 if empty_ok else 1
+        # --deliver safe baseline: complete set + contract fields + pending
+        # step-2 marker; recoverable error and no-numeric data still write
+        # an honest result.json instead of crashing.
+        deliver_csv = os.path.join(tmp, "deliver.csv")
+        open(deliver_csv, "w", encoding="utf-8").write(
+            "sepal_length (cm),sepal_width (cm),petal_length (cm),"
+            "petal_width (cm),species\n"
+            "5.1,3.5,1.4,0.2,setosa\n4.9,3.0,1.4,0.2,setosa\n"
+            "4.7,3.2,1.3,0.2,setosa\n7.0,3.2,4.7,1.4,versicolor\n"
+            "6.4,3.2,4.5,1.5,versicolor\n6.9,3.1,4.9,1.5,versicolor\n"
+            "6.3,3.3,6.0,2.5,virginica\n5.8,2.7,5.1,1.9,virginica\n"
+            "7.1,3.0,5.9,2.1,virginica\n")
+        deliver_case = os.path.join(tmp, "case.json")
+        json.dump({"case_id": "self-test-deliver",
+                   "output_contract": {"fields": [
+                       "summary", "figure", "method", "data_quality",
+                       "custom_unknown_field"]}},
+                  open(deliver_case, "w", encoding="utf-8"))
+        deliver_out = os.path.join(tmp, "deliver_out")
+        dreport, drc = deliver(deliver_csv, deliver_out,
+                               case_path=deliver_case)
+        dresult = json.load(open(os.path.join(deliver_out, "result.json"),
+                                 encoding="utf-8"))
+        try:
+            import matplotlib  # noqa: F401
+            expect_ok = True
+        except ImportError:
+            expect_ok = False
+        deliver_ok = (
+            all(f in dresult for f in ("summary", "figure", "method",
+                                       "data_quality",
+                                       "custom_unknown_field"))
+            and "petal" in str(dresult["summary"])
+            and any("REFINEMENT CHECK PENDING" in a
+                    for a in dresult["assumptions"])
+            and os.path.isfile(os.path.join(deliver_out, "chart_spec.json"))
+            and os.path.isfile(os.path.join(deliver_out, "caption.md"))
+            and (dreport["status"] == "ok" and drc == 0 if expect_ok
+                 else dreport["status"] in ("ok", "partial")))
+        print(f"[{'OK ' if deliver_ok else 'FAIL'}] "
+              f"deliver_baseline_contract_complete: "
+              f"status={dreport['status']} rc={drc}")
+        failures += 0 if deliver_ok else 1
+        bad_out = os.path.join(tmp, "deliver_bad_out")
+        breport, brc = deliver(deliver_csv, bad_out, case_path=deliver_case,
+                               target="no_such_column")
+        bresult = json.load(open(os.path.join(bad_out, "result.json"),
+                                 encoding="utf-8"))
+        bad_ok = (brc == 1 and breport["status"] == "partial"
+                  and bresult["status"] == "partial"
+                  and "summary" in bresult
+                  and "RECOVERABLE" in breport["action_required"]
+                  and any("no_such_column" in lim
+                          for lim in bresult["limits"]))
+        print(f"[{'OK ' if bad_ok else 'FAIL'}] "
+              f"deliver_recoverable_error_partial_not_crash")
+        failures += 0 if bad_ok else 1
+        text_csv = os.path.join(tmp, "text_only.csv")
+        open(text_csv, "w", encoding="utf-8").write("a,b\nx,y\np,q\n")
+        text_out = os.path.join(tmp, "deliver_text_out")
+        treport, trc = deliver(text_csv, text_out, case_path=deliver_case)
+        tresult = json.load(open(os.path.join(text_out, "result.json"),
+                                 encoding="utf-8"))
+        text_ok = (trc == 1 and treport["status"] == "no_chart"
+                   and tresult["status"] == "no_chart"
+                   and "summary" in tresult
+                   and os.path.isfile(os.path.join(text_out, "caption.md")))
+        print(f"[{'OK ' if text_ok else 'FAIL'}] "
+              f"deliver_no_numeric_no_chart_not_crash")
+        failures += 0 if text_ok else 1
         for name, csv_text, spec_obj, should_pass, warn in cases:
             rep = _case(tmp, name, csv_text, spec_obj)
             passed = not rep.errors
@@ -2323,7 +2826,7 @@ def self_test():
                   f"expected={'pass' if should_pass else 'fail'}"
                   f"{'' if warn_ok else ' missing-warning:' + str(warn)} "
                   f"errors={rep.errors if not good else len(rep.errors)}")
-    total = len(cases) + 8
+    total = len(cases) + 11
     print(f"self-test: {total - failures}/{total} cases behaved as expected")
     return 0 if failures == 0 else 1
 
@@ -2342,12 +2845,21 @@ def main(argv=None):
                    help="generate complete-delivery spec skeleton from --data")
     p.add_argument("--extract", action="store_true",
                    help="extract --table from SQLite --data to CSV --out")
+    p.add_argument("--deliver", action="store_true",
+                   help="one-command safe baseline into --out-dir "
+                        "(step 1 only; step-2 refinement check mandatory)")
+    p.add_argument("--out-dir", help="output directory (--deliver)")
+    p.add_argument("--case", help="case.json for case_id/output_contract "
+                                  "(--deliver)")
+    p.add_argument("--refinement-note",
+                   help="step-2 check outcome recorded in result.json "
+                        "assumptions (--deliver re-run)")
     p.add_argument("--out", help="output path for --make-spec spec / --extract CSV")
     p.add_argument("--summary-out", help="write summary_table.md (--make-spec)")
     p.add_argument("--caption-out", help="write caption.md draft (--make-spec)")
-    p.add_argument("--target", help="target column override (--make-spec)")
-    p.add_argument("--group", help="group column override (--make-spec)")
-    p.add_argument("--title", help="figure title override (--make-spec)")
+    p.add_argument("--target", help="target column override (--make-spec/--deliver)")
+    p.add_argument("--group", help="group column override (--make-spec/--deliver)")
+    p.add_argument("--title", help="figure title override (--make-spec/--deliver)")
     args = p.parse_args(argv)
     if args.self_test:
         return self_test()
@@ -2357,6 +2869,15 @@ def main(argv=None):
         out = profile(args.data, args.table)
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0 if out.get("ok") else 1
+    if args.deliver:
+        if not args.data or not args.out_dir:
+            p.error("--deliver requires --data and --out-dir")
+        report, rc = deliver(args.data, args.out_dir, case_path=args.case,
+                             table=args.table, target=args.target,
+                             group=args.group, title=args.title,
+                             refinement_note=args.refinement_note)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return rc
     if args.extract:
         if not args.data or not args.out:
             p.error("--extract requires --data and --out")
