@@ -3,7 +3,7 @@ name: research-data-visualization
 description: Turn unknown-schema research tabular data (CSV/TSV/JSON/SQLite) into a complete, publication-grade, auditable figure set. Use when asked to plot, chart, visualize, or make figures from research data, choose a chart type, or check a chart against its source data. Produces a multi-panel figure (distribution, key relationship, group comparison, data quality, correlation heatmap when applicable), summary statistics table, chart spec JSON, plotting + audit code, PNG (300 dpi)/PDF output (SVG optional), caption with mandatory statistics line, and a machine-checked audit report. Excel is not read directly (export CSV first). Never invents data, units, sample sizes, or significance.
 ---
 
-# Research Data Visualization Skill (v3)
+# Research Data Visualization Skill (v4)
 
 > **Two-step execution contract (read this first; it wins on conflict).**
 > Input `/input/case.json` + `/input/task.md`; deliver to `/app/output`.
@@ -349,7 +349,7 @@ rules (what --deliver does; obey them in any manual edit):
 | Situation | Action |
 |---|---|
 | Empty file / header only / empty table | `no_chart` report; audit must fail it, not pass |
-| Missing values | policy declared in spec; `drop` counts in caption/change log; >20% dropped = warning, must be declared, consider `partial` |
+| Missing values | policy declared in spec; group-missing rows are excluded from group-colored/group panels and their checksums/caption n describe the drawn rows only; an auto-suggested group with no usable rows falls back to the no-group panel set (declared in assumptions), an explicitly requested empty group is a recoverable error naming the fix; `drop` counts in caption/change log; >20% dropped = warning, must be declared, consider `partial` |
 | Duplicate rows | count = excess rows beyond the first occurrence of each identical row, in profile/quality panel/caption; retained by default (Iris bezdek trap); removal only with justification + before/after counts |
 | Non-numeric in numeric column | report rows; never coerce silently (no stripping `%`/commas without logging) |
 | Outliers | plot them; axis covers them or declared log transform; never delete silently |
