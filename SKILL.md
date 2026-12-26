@@ -3,7 +3,7 @@ name: research-data-visualization
 description: Turn unknown-schema research tabular data (CSV/TSV/JSON/SQLite) into a complete, publication-grade, auditable figure set. Use when asked to plot, chart, visualize, or make figures from research data, choose a chart type, or check a chart against its source data. Produces a multi-panel figure (distribution, key relationship, group comparison, data quality, correlation heatmap when applicable), summary statistics table, chart spec JSON, plotting + audit code, PNG (300 dpi)/PDF output (SVG optional), caption with mandatory statistics line, and a machine-checked audit report. Excel is not read directly (export CSV first). Never invents data, units, sample sizes, or significance.
 ---
 
-# Research Data Visualization Skill (v4)
+# Research Data Visualization Skill (v5)
 
 > **Two-step execution contract (read this first; it wins on conflict).**
 > Input `/input/case.json` + `/input/task.md`; deliver to `/app/output`.
@@ -460,7 +460,13 @@ hard-code column meanings:
    significance only with named test + statistic.
 4. **Readability**: font ≥8 pt, whitespace, light grid, Okabe–Ito
    colorblind-safe palette + marker redundancy, panel labels (a/b/c),
-   readable at single-column width (~85 mm) for single panels.
+   readable at single-column width (~85 mm) for single panels. plot.py
+   annotates in-figure: histogram median (dashed) + n, scatter Pearson
+   r + n, group n in box/bar tick labels (no below-axis legend to
+   collide with axis labels), every heatmap cell labelled, integer
+   ticks on the missing-count panel with an explicit "no missing
+   values" note when all zero; box flier markers are off because raw
+   points are drawn.
 5. **Publication export**: PDF vector + 300 dpi PNG (SVG optional),
    embedded fonts (pdf.fonttype 42), glyph coverage checked, independent
    per-format degradation.
