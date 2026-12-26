@@ -252,6 +252,18 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
             for b, c in zip(bars, counts):
                 ax.text(b.get_x() + b.get_width() / 2, c, str(c),
                         ha="center", va="bottom", fontsize=8)
+            # counts are integers: never show fractional ticks (0.25, 0.5)
+            from matplotlib.ticker import MaxNLocator
+            ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+            if counts and max(counts) == 0:
+                # an all-zero quality panel must say so in words, not
+                # present as an empty/broken chart
+                ax.text(0.5, 0.55, "No missing values\nin any column",
+                        transform=ax.transAxes, ha="center", va="center",
+                        fontsize=9, color="#333333",
+                        bbox=dict(boxstyle="round,pad=0.4",
+                                  facecolor="white", alpha=0.85,
+                                  edgecolor="#999999", linewidth=0.5))
             continue
 
         # ---- heatmap ----
@@ -269,27 +281,27 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                            vmin=vmin, vmax=vmax)
             ncols, nrows = len(cols), len(row_keys)
             tick_fs = 8 if ncols <= 8 else 7 if ncols <= 12 else 6
-            tick_len = 22 if ncols <= 8 else 16 if ncols <= 12 else 12
+            tick_len = 22 if ncols <= 8 else 16
             ax.set_xticks(range(ncols))
             ax.set_xticklabels([short_label(c, tick_len) for c in cols],
                                rotation=30, ha="right", fontsize=tick_fs)
             ax.set_yticks(range(nrows))
             ax.set_yticklabels([short_label(canon_level(r), tick_len)
                                 for r in row_keys], fontsize=tick_fs)
-            # cell annotation scales with column count; beyond 10 columns
-            # only the diagonal and the extreme cells are labelled so the
-            # numbers stay legible instead of colliding
-            cell_fs = 7 if ncols <= 6 else 6.5 if ncols <= 8 else 6
+            # every cell is labelled; with many columns the compact
+            # leading-zero-free form (.53 / -.53) keeps numbers legible
+            # inside small cells instead of dropping most values
+            cell_fs = 7 if ncols <= 6 else 6.5 if ncols <= 10 else 6
             flat = [(matrix[i][j], i, j) for i in range(nrows)
                     for j in range(ncols)]
-            extremes = {max(flat)[1:], min(flat)[1:]} if flat else set()
             lo = vmin if vmin is not None else min(v for v, _, _ in flat)
             hi = vmax if vmax is not None else max(v for v, _, _ in flat)
             for v, i, j in flat:
-                if ncols > 10 and i != j and (i, j) not in extremes:
-                    continue
                 frac = (v - lo) / (hi - lo) if hi > lo else 0.5
-                ax.text(j, i, f"{v:.2f}", ha="center", va="center",
+                txt = f"{v:.2f}"
+                if ncols > 8 and txt.startswith(("0.", "-0.")):
+                    txt = txt.replace("0.", ".", 1)
+                ax.text(j, i, txt, ha="center", va="center",
                         fontsize=cell_fs,
                         color="black" if frac > 0.6 else "white")
             cb = ax.figure.colorbar(im, ax=ax, shrink=0.9)
@@ -311,6 +323,18 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
             ax.bar(edges[:-1], counts, width=widths, align="edge",
                    color=OKABE_ITO[4], edgecolor="white", linewidth=0.5,
                    label=s.get("name"))
+            if vals:
+                sv = sorted(vals)
+                med = sv[len(sv) // 2] if len(sv) % 2 else \
+                    (sv[len(sv) // 2 - 1] + sv[len(sv) // 2]) / 2
+                ax.axvline(med, color="black", linestyle="--",
+                           linewidth=1.0)
+                ax.text(0.98, 0.95, f"median = {med:.3g} (dashed)\n"
+                        f"n = {len(vals)}", transform=ax.transAxes,
+                        ha="right", va="top", fontsize=8,
+                        bbox=dict(boxstyle="round,pad=0.3",
+                                  facecolor="white", alpha=0.8,
+                                  edgecolor="#999999", linewidth=0.5))
             continue
 
         # ---- grouped aggregation bar (mean +/- SD, n labels) ----
@@ -365,16 +389,18 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                 bars = ax.bar(range(len(order)), vals, yerr=errs,
                               color=OKABE_ITO[4], capsize=3)
                 ax.set_xticks(range(len(order)))
+                # n lives in the tick label; a two-line value+n label
+                # above each error bar collides with its neighbours
                 ax.set_xticklabels(
-                    [short_label(g, 16 if len(order) > 8 else 22)
-                     for g in order],
+                    [f"{short_label(g, 16 if len(order) > 8 else 22)}\n"
+                     f"(n={len(groups[g])})" for g in order],
                     rotation=30, ha="right",
                     fontsize=7.5 if len(order) > 8 else 8)
                 for b, g, v in zip(bars, order, vals):
                     top = v + (sd(groups[g]) if errs else 0)
                     ax.text(b.get_x() + b.get_width() / 2, top,
-                            f"{v:.3g}\nn={len(groups[g])}",
-                            ha="center", va="bottom", fontsize=8)
+                            f"{v:.3g}", ha="center", va="bottom",
+                            fontsize=7.5 if len(order) > 8 else 8)
             continue
 
         # ---- box by category/group ----
@@ -387,8 +413,11 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                      if canon_level(c) in groups] or list(groups)
             order = sort_levels(order)
             data = [transform_values(stransform, "y", groups[g]) for g in order]
+            # raw points are drawn anyway, so boxplot flier markers would
+            # only duplicate them as oversized black circles
             bp = ax.boxplot(data, positions=range(len(order)),
-                            patch_artist=True, widths=0.55)
+                            patch_artist=True, widths=0.55,
+                            showfliers=False)
             rng = random.Random(42)  # deterministic jitter
             for gi, (g, vs) in enumerate(zip(order, data)):
                 color = OKABE_ITO[gi % len(OKABE_ITO)]
@@ -399,11 +428,14 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                 # apart (not identical black dots)
                 ax.scatter(xs, vs, color=color, edgecolors="black",
                            linewidths=0.4, marker=MARKERS[gi % len(MARKERS)],
-                           s=22, zorder=3, label=f"{g} (n={len(vs)})")
+                           s=22, zorder=3)
             ax.set_xticks(range(len(order)))
-            ax.set_xticklabels([short_label(g, 18) for g in order],
-                               rotation=30, ha="right", fontsize=8)
-            legend_below = len(order) > 1  # legend under axis, off the data
+            ax.set_xticklabels(
+                [f"{short_label(g, 18)}\n(n={len(groups[g])})"
+                 for g in order],
+                rotation=30, ha="right", fontsize=8)
+            # no legend: tick labels name the groups (with n), and a
+            # below-axis legend collides with the x-axis label
             continue
 
         # ---- line / scatter / raw bar, grouped by color+marker ----
@@ -420,6 +452,7 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                 (5, 0.6) if n_total > 200 else (6, 0.85))
         else:
             marker_size, marker_alpha = (4, 1.0) if n_total > 200 else (6, 1.0)
+        drawn_xy = []
         for gi, (g, gpts) in enumerate(groups.items()):
             color = OKABE_ITO[(si + gi) % len(OKABE_ITO)]
             marker = MARKERS[(si + gi) % len(MARKERS)]
@@ -450,6 +483,7 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                     ax.errorbar(xs, ys, yerr=yerr, fmt=marker, color=color,
                                 markersize=marker_size, alpha=marker_alpha,
                                 capsize=3, label=str(g))
+                    drawn_xy.extend(zip(xs, ys))
             elif all(d is not None for d in xs_dt):
                 order_idx = sorted(range(len(xs_dt)), key=lambda i: xs_dt[i])
                 xs = [xs_dt[i] for i in order_idx]
@@ -465,6 +499,27 @@ def draw_panel(ax, rows, panel, title_prefix="", title_width=34):
                 raise SystemExit(f"x values in series {s.get('name')!r} are "
                                  f"neither numeric nor datetime")
 
+    if ctype == "scatter":
+        # Pearson r + n on the figure itself (same drawn points the
+        # caption reports), so the panel is readable standalone
+        try:
+            xy = drawn_xy
+        except NameError:
+            xy = []
+        if len(xy) >= 3:
+            mx = mean([p[0] for p in xy])
+            my = mean([p[1] for p in xy])
+            sxx = sum((p[0] - mx) ** 2 for p in xy)
+            syy = sum((p[1] - my) ** 2 for p in xy)
+            if sxx > 0 and syy > 0:
+                r = sum((p[0] - mx) * (p[1] - my)
+                        for p in xy) / math.sqrt(sxx * syy)
+                ax.text(0.98, 0.02, f"Pearson r = {r:.2f} (n = {len(xy)})",
+                        transform=ax.transAxes, ha="right", va="bottom",
+                        fontsize=8,
+                        bbox=dict(boxstyle="round,pad=0.3",
+                                  facecolor="white", alpha=0.8,
+                                  edgecolor="#999999", linewidth=0.5))
     title_text, title_fs = wrap_title(
         f"{title_prefix}{panel.get('title', '')}", title_width)
     ax.set_title(title_text, fontsize=title_fs,
