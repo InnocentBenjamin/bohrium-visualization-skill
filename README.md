@@ -1,11 +1,16 @@
 # research-data-visualization
 
-玻尔挑战赛北化分站第二期「科研数据可视化」参赛 Skill 包（v2）。
+玻尔挑战赛北化分站第二期「科研数据可视化」参赛 Skill 包（v3）。
 
-把陌生 schema 的科研表格数据变成完整、可审计的出版级图组：剖析数据 →
-按规则选目标列/分组列/关键变量 → 一条命令生成多面板规格（分布 / 关键
-关系 / 分组比较 / 质量缺失 / 相关热力图）+ 汇总统计表 + 带强制统计行
-的图注草稿 → 零依赖脚本逐值复算审计 → 绘图 → 交付完整性校验。
+把陌生 schema 的科研表格数据变成完整、可审计的出版级图组，两步走：
+**第一步一条命令安全打底**（`--deliver`：按规则选目标列/分组列/关键
+变量 → 多面板规格（分布 / 关键关系 / 分组比较 / 质量缺失 / 相关热力
+图）+ 汇总统计表 + 带强制统计行图注 → 逐值复算审计 → 绘图 → 复制代码
+→ 按 output_contract 填 result.json → 交付校验；任何失败也写诚实
+partial/no_chart 的 result.json 不崩）；**第二步强制精修核对**（对照
+题面/数据字典核 target/group/标题/单位、目检 PNG、核图注统计行与
+warnings，不符用 override 重跑同一命令，结论记入 assumptions——
+打底输出未经核对不算完成）。
 全程不手抄数值：checksum、分组聚合、分箱计数、汇总统计全部由脚本从
 源数据生成并复算。
 
@@ -14,9 +19,10 @@
 - `SKILL.md` — Skill 本体（完整交付定义、变量选择规则、选图决策表、
   spec v2 schema、图注模板、result.json 映射与 status 判定表、异常处理、
   Harbor 精确命令序列）
-- `SUBMISSION.md` — 参赛说明（好任务/好作品/好效果、v2 验证状态）
-- `scripts/chart_audit.py` — 零依赖（标准库）四合一：审计 / `--profile`
-  剖析 / `--make-spec` 生成规格 / `--extract` SQLite 抽表
+- `SUBMISSION.md` — 参赛说明（好任务/好作品/好效果、v3 验证状态）
+- `scripts/chart_audit.py` — 零依赖（标准库）五合一：审计 / `--profile`
+  剖析 / `--make-spec` 生成规格 / `--extract` SQLite 抽表 / `--deliver`
+  一条命令安全打底（调用同目录 plot.py/validate_output.py）
 - `scripts/make_spec.py` — `--make-spec` 的独立入口（等价转发）
 - `scripts/plot.py` — matplotlib 绘图（多面板、聚合柱±SD、箱线抖动、
   直方图、热力图、transform、datetime、SQLite 输入、字形检查、PNG/PDF/
@@ -32,7 +38,9 @@
 ## 快速验证
 
 ```bash
-python3 scripts/chart_audit.py --self-test        # 51 个正/负例
+python3 scripts/chart_audit.py --self-test        # 54 个正/负例
+python3 scripts/chart_audit.py --deliver --data examples/iris_synthetic.csv \
+  --out-dir /tmp/viz-output        # 第一步打底；随后第二步精修核对
 python3 scripts/validate_output.py --self-test    # 完整交付 + 5 个负例
 python3 scripts/chart_audit.py --profile --data examples/iris_synthetic.csv
 python3 scripts/make_spec.py --data examples/iris_synthetic.csv \

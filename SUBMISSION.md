@@ -3,10 +3,13 @@
 - 赛事：玻尔挑战赛北化分站第二期（科研数据分析方向）
 - 题目：科研数据可视化
 - GitHub 公开链接：https://github.com/InnocentBenjamin/bohrium-visualization-skill（见 GITHUB_URL.txt）
-- 一句话方法：剖析陌生数据 → 按确定性规则选目标列/分组列/关键变量 →
-  一条命令生成完整多面板图组规格（分布/关键关系/分组比较/质量缺失/
-  相关热力图）+ 汇总统计表 + 带统计行图注 → 零依赖脚本逐值复算审计 →
-  绘图 → 交付完整性校验判定 status。全程不手抄数值。
+- 一句话方法：两步走。第一步一条命令安全打底（`--deliver`：按确定性
+  规则选目标列/分组列/关键变量 → 完整多面板图组规格（分布/关键关系/
+  分组比较/质量缺失/相关热力图）+ 汇总统计表 + 带统计行图注 → 逐值
+  复算审计 → 绘图 → 复制代码 → 按 output_contract 实质填充 result.json
+  → 交付校验；失败也写 partial/no_chart 不崩）；第二步强制精修核对
+  （对照题面/数据字典核变量与标题单位、目检 PNG、核图注与 warnings，
+  不符用 override 重跑，结论记入 assumptions）。全程不手抄数值。
 
 ## 好任务：它解决什么问题
 
@@ -50,12 +53,16 @@ python3 scripts/plot.py --data examples/iris_synthetic.csv \
 
 ## 好效果：验证状态（如实写）
 
-v1 得分 77/100（partial），评语要求 more complete and rigorous；
-v2 按审查缺口定向修复（完整性/消灭转录/plot-审计对齐/SQLite/
-Harbor 可执行性/统计严谨/异常口径/文档），未堆无关功能。
+v1 得分 77/100（partial）；v2（完整性/消灭转录/统计严谨等定向修复）
+得分 75.33，低于 v1。v3 单一假设定点修：v2 丢分更可能来自自动化
+锚定与早停（自动规格+校验通过后未按题面精修）及多命令执行/手写
+result.json 的机械失误，而非功能不足（亦不排除评测方差）；故只做
+「一条命令只作安全打底 + 强制第二步精修核对」+ 防崩兜底，不堆功能。
 
 已实测（2026-12-25 本地运行）：
-- `chart_audit.py --self-test` 51/51 正/负例按预期：含聚合柱均值/SD
+- `chart_audit.py --self-test` 54/54 正/负例按预期（新增 3 例 --deliver：
+  完整交付+契约字段+PENDING 标记、可恢复错误 partial 不崩、无数值列
+  no_chart 不崩）：含聚合柱均值/SD
   复算、分组箱线唯一 categories、直方图分箱计数、standardize/log10
   transform 复算、datetime x 轴、SQLite profile/抽表/make-spec 往返、
   缺失质量面板、相关热力图、类别>12 Other 池化、汇总表复算、
@@ -75,11 +82,17 @@ Harbor 可执行性/统计严谨/异常口径/文档），未堆无关功能。
   68 项全过。中文列名+datetime 合成数据：审计 68 项全过；本机无 CJK
   字体时 glyph 检查正确报警并回退（按设计记入 limits，不静默出豆腐块）。
 
+- v3 模拟 Harbor（2026-12-26 本地）：Wine 形 SQLite 120 行 + case.json
+  一条 --deliver 命令产出完整 9 文件、validate ok、契约字段齐全；
+  --refinement-note 重跑后 PENDING 标记消失；Concrete 形 CSV 正确选
+  strength (MPa) 为 target、age 水平聚合柱；不存在的输入文件写
+  partial result.json 退出 1 不崩。
+
 未验证 / 待确认：
 - 尚未在平台固定 3 案例真实数据上运行（本地无该数据）；SKILL.md 已按
   Harbor 契约写明绝对路径命令序列与三案例陷阱，变量选择规则为确定性
   规则并允许按数据字典 --target/--group 覆盖。
-- GitHub 仓库内容需与 v2 提交包同步更新（协调员处理，本包内
+- GitHub 仓库内容需与 v3 提交包同步更新（协调员处理，本包内
   GITHUB_URL.txt 不变）。
 
-版本：v2（2026-12-25）。v1 为 2026-12-24 版（77/100 partial）。
+版本：v3（2026-12-26）。v2 为 2026-12-25 版（75.33），v1 为 2026-12-24 版（77/100 partial）。

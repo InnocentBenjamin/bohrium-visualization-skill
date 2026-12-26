@@ -3,15 +3,28 @@ name: research-data-visualization
 description: Turn unknown-schema research tabular data (CSV/TSV/JSON/SQLite) into a complete, publication-grade, auditable figure set. Use when asked to plot, chart, visualize, or make figures from research data, choose a chart type, or check a chart against its source data. Produces a multi-panel figure (distribution, key relationship, group comparison, data quality, correlation heatmap when applicable), summary statistics table, chart spec JSON, plotting + audit code, PNG (300 dpi)/PDF output (SVG optional), caption with mandatory statistics line, and a machine-checked audit report. Excel is not read directly (export CSV first). Never invents data, units, sample sizes, or significance.
 ---
 
-# Research Data Visualization Skill (v2)
+# Research Data Visualization Skill (v3)
 
-> **Execution contract first**: input `/input/case.json` + `/input/task.md`;
-> work in `/app/work`; deliver to `/app/output`. Minimum complete delivery
+> **Two-step execution contract (read this first; it wins on conflict).**
+> Input `/input/case.json` + `/input/task.md`; deliver to `/app/output`.
+> **Step 1 — safe baseline, one command** (mechanical completeness only,
+> NOT finished work): `chart_audit.py --deliver` generates spec + summary +
+> caption, audits, plots, copies plot.py + chart_audit.py, fills
+> `result.json` (every output_contract field) and validates; on any failure
+> it still writes an honest partial/no_chart `result.json` and exits 1
+> naming the fix — fix recoverable errors and re-run, never accept a
+> fixable partial. **Step 2 — mandatory refinement check**: the auto
+> baseline is anchored to defaults, so before delivering you MUST check it
+> against the task/data dictionary and the actual PNG (checklist in
+> "Harbor execution contract"), re-run the same command with
+> `--target/--group/--title` if anything mismatches, and replace the
+> `REFINEMENT CHECK PENDING` line in result.json assumptions with what you
+> checked/changed (or why the default was kept). Delivering the step-1
+> output unchecked, or with the PENDING line still present, is an
+> incomplete delivery even if validate says ok. Minimum complete delivery
 > per case = multi-panel figure + summary table + spec + code (plot.py AND
 > chart_audit.py) + caption with statistics line + audit report +
-> `result.json`. Exact command sequence in "Harbor execution contract"
-> below; if anything conflicts, that contract wins. A single chart is a
-> partial delivery, not a finished one.
+> `result.json`. A single chart is a partial delivery.
 
 Goal: given unfamiliar research data plus a stated purpose, deliver a
 figure set whose every number can be recomputed from the source data,
@@ -264,26 +277,33 @@ Error-bar type and n (or `not_reported`), transform, binning, pooling
 ("Other" composition) and any truncation must be stated. Significance
 only per hard rule 2.
 
-## Workflow
+## Workflow (two steps; do not stop after step 1)
 
-1. **Read the case** (`/input/case.json`, `/input/task.md`): record
-   case_id, output_contract fields, data dictionary semantics/units/
-   constraints. Flag constraint violations; never silently "fix" values.
-2. **Profile** with `--profile` (SQLite: list tables first, see below).
-   Unusable ⇒ `no_chart` path.
-3. **Generate spec + summary + caption** with `--make-spec`
-   (`--target/--group` only when the task/dictionary dictates). Check
-   the chosen target/group/predictor against the data dictionary;
-   adjust titles/labels/units if the dictionary says more.
-4. **Audit**: `chart_audit.py --data ... --spec chart_spec.json`
-   → save stdout as `audit_report.json`. Fix every error at the source.
-5. **Plot**: `plot.py --data ... --spec chart_spec.json --out figure`
-   (refuses unaudited specs). Visual QA the PNG: labels readable, ticks
-   not overlapping, legend clear of data, no clipped points, no tofu
-   glyphs, grayscale distinguishability.
-6. **Result + validate**: write `result.json` (template + mapping rules
-   below), run `validate_output.py --output-dir /app/output --case
-   /input/case.json`; fix or downgrade status per its report.
+1. **Read the case** (`/input/case.json`, `/input/task.md`): note case_id,
+   output_contract fields, and what the task/dictionary says the figure
+   must show (target, grouping, units, constraints). This reading is what
+   step 2 checks the baseline against — do not skip it because step 1 is
+   automated. SQLite: identify the target table from the dictionary
+   (list tables first if unsure; never guess among multiple tables).
+2. **Step 1, safe baseline (one command)**: `--deliver` (exact command in
+   Harbor contract below) does profile-driven make-spec → audit → plot →
+   copy code → result.json with every contract field → validate, and
+   never crashes without writing result.json. Exit 1 / partial with a
+   fixable limit (wrong column/table/path, plot failure) ⇒ fix and
+   re-run; only accept partial/no_chart when the input truly cannot be
+   charted. The baseline proves completeness, not correctness for THIS
+   task: its target/group/title are rule-based defaults.
+3. **Step 2, refinement check (mandatory)**: work the checklist in the
+   Harbor contract: task intent vs chosen target/group/predictor and
+   panel focus; titles/labels/units vs dictionary; visual QA of the PNG
+   (overlap, clipping, tofu, legend, crowded/low-information panels,
+   grayscale); caption statistics lines and audit warnings read, not
+   just generated. Fix mismatches ONLY by re-running `--deliver` with
+   `--target/--group/--title` (never hand-edit numbers or spec values;
+   caption wording may be edited if every statistic stays). Record the
+   outcome via `--refinement-note` on the re-run, or by replacing the
+   PENDING line in result.json assumptions when the default was kept
+   and why. Finish with `validate_output.py` and obey its status.
 
 ## SQLite workflow
 
@@ -299,7 +319,11 @@ only per hard rule 2.
 
 ## result.json: template, field mapping, status table
 
-Template: `examples/result_template.json`. Mapping rules:
+`--deliver` writes result.json for you (template:
+`examples/result_template.json` is the manual-fallback reference). It fills
+every output_contract field with computed content and leaves a
+`REFINEMENT CHECK PENDING` assumption that step 2 must replace. Mapping
+rules (what --deliver does; obey them in any manual edit):
 - Copy **every** output_contract field from case.json verbatim (name and
   meaning); never drop/rename. Unfillable field ⇒ keep it, explain in
   `uncertainty`.
@@ -346,44 +370,58 @@ Challenge: 科研数据可视化 (difficulty 1), 3 fixed cases run A/B against a
 baseline agent without the Skill. Skill installed at
 `/skills/weekly-skill`; work `/app/work`; output `/app/output`.
 Budget: 64 model requests, 900 s, 16384 tokens/response, 3 cases × 3
-repetitions. Be deterministic and economical: profile once, generate
-spec once, audit once, plot once, validate once, fix only reported
-errors. No exploratory loops, no hand transcription.
+repetitions. Be deterministic and economical: one --deliver baseline,
+one step-2 refinement check (re-run only on mismatch), one validate.
+Spend the saved requests on the step-2 check, not on re-deriving the
+baseline by hand. No exploratory loops, no hand transcription.
 
-Exact command sequence (adapt only `<data>`/`<table>`/case fields):
+Exact two-step sequence (adapt only `<data>`/`<table>`):
 
 ```bash
 mkdir -p /app/work /app/output
-cat /input/case.json /input/task.md
-# SQLite input only: list tables, extract target table, record provenance
-python3 /skills/weekly-skill/scripts/chart_audit.py --extract \
-  --data <db> --table <T> --out /app/work/data.csv
-python3 /skills/weekly-skill/scripts/chart_audit.py --profile \
-  --data /app/work/data.csv > /app/work/profile.json
-python3 /skills/weekly-skill/scripts/chart_audit.py --make-spec \
-  --data /app/work/data.csv --out /app/work/chart_spec.json \
-  --summary-out /app/output/summary_table.md \
-  --caption-out /app/output/caption.md
-python3 /skills/weekly-skill/scripts/chart_audit.py \
-  --data /app/work/data.csv --spec /app/work/chart_spec.json \
-  > /app/output/audit_report.json
-python3 /skills/weekly-skill/scripts/plot.py \
-  --data /app/work/data.csv --spec /app/work/chart_spec.json \
-  --out /app/output/figure
-cp /app/work/chart_spec.json /app/output/chart_spec.json
-cp /skills/weekly-skill/scripts/plot.py /app/output/plot.py
-cp /skills/weekly-skill/scripts/chart_audit.py /app/output/chart_audit.py
-# write /app/output/result.json per template/mapping/status table, then:
+cat /input/case.json /input/task.md   # note task intent + dictionary first
+# STEP 1 — safe baseline, ONE command (SQLite: add --table <T>).
+# Writes the complete set into /app/output or an honest partial/no_chart
+# result.json + exit 1 naming the fix. Baseline != finished work.
+python3 /skills/weekly-skill/scripts/chart_audit.py --deliver \
+  --data <data> --case /input/case.json --out-dir /app/output
+# STEP 2 — mandatory refinement check (checklist below). If anything
+# mismatches the task/dictionary/PNG, re-run step 1 with overrides, e.g.:
+python3 /skills/weekly-skill/scripts/chart_audit.py --deliver \
+  --data <data> --case /input/case.json --out-dir /app/output \
+  --target <col> --group <col> --title "<task-specific title>" \
+  --refinement-note "checked <...>; changed <...> because <dictionary/task>"
+# If the baseline was already right, still record the check (replaces the
+# PENDING line; keep the reason the default design fits this task):
+python3 /skills/weekly-skill/scripts/chart_audit.py --deliver \
+  --data <data> --case /input/case.json --out-dir /app/output \
+  --refinement-note "checked target/group/titles/units vs dictionary, PNG inspected (no overlap/tofu/clipping), caption statistics + warnings verified; default kept because <reason>"
 python3 /skills/weekly-skill/scripts/validate_output.py \
   --output-dir /app/output --case /input/case.json
 ```
 
-For CSV/JSON input skip `--extract` and point `--data` at the input file
-(copy it to `/app/work/data.csv` first if it is CSV, so delivered code
-re-runs against a known path; record the original path + hash in
-sources). Editable outputs (code/spec/tables) are also rendered as
-figure.png/figure.pdf previews. Skill resources: ≤50 UTF-8 text files,
-500 KB each, 2 MB total, no symlinks, no credentials.
+Step-2 checklist — every item, per case, before delivering:
+- [ ] Task intent: does the figure answer what task.md asks, or only show
+      generic defaults? Target/group/predictor match the dictionary
+      (eta²-chosen target is a default, not the task's outcome variable
+      unless the dictionary says so).
+- [ ] Titles/labels/units: task-specific, units exactly as dictionary/
+      headers; no generic or wrong-variable titles.
+- [ ] PNG visually inspected: no overlapping/clipped labels, legend clear
+      of data, no tofu glyphs, panels not crowded, no low-information
+      panel diluting the main message, grayscale distinguishable.
+- [ ] Caption + summary read: statistics lines present and consistent
+      with panels, missing/duplicate counts stated, no significance
+      claimed without a named test.
+- [ ] Audit warnings + validate status obeyed; PENDING line replaced by
+      the refinement note; status ok only for a complete set.
+
+Manual fallback (only if --deliver itself is unavailable): `--profile` →
+`--make-spec` → audit → `plot.py` → copy spec/plot.py/chart_audit.py →
+write result.json per mapping below → `validate_output.py`; SQLite via
+`--extract` first. Editable outputs are also rendered as figure previews.
+Skill resources: ≤50 UTF-8 text files, 500 KB each, 2 MB total, no
+symlinks, no credentials.
 
 ### The three fixed datasets
 
@@ -456,6 +494,8 @@ or tofu export, non-reproducible process, claiming `ok` when partial.
 
 ```bash
 python3 scripts/chart_audit.py --self-test
+python3 scripts/chart_audit.py --deliver --data examples/iris_synthetic.csv \
+  --out-dir /tmp/viz-output   # step-1 baseline; then step-2 check + note
 python3 scripts/chart_audit.py --profile --data examples/iris_synthetic.csv
 python3 scripts/make_spec.py --data examples/iris_synthetic.csv \
   --out /tmp/chart_spec.json --summary-out /tmp/summary_table.md \
@@ -484,3 +524,5 @@ aggregated mean±SD bar spec, each auditable against its CSV.
 - [ ] plot.py + chart_audit.py + spec + caption + summary + audit in output
 - [ ] result.json: all contract fields + case_id; status per table;
       validate_output.py run and obeyed
+- [ ] Step-2 refinement check done and recorded; no REFINEMENT CHECK
+      PENDING line remains in result.json
